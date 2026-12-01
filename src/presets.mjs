@@ -1,8 +1,8 @@
 export const PRESETS = [
   {
     id: 'llm-draft-flaws',
-    name: 'AI-Drafted Paper (Multiple Flaws)',
-    badge: 'NEEDS FIX',
+    name: 'AI-Drafted Paper',
+    badge: 'FLAWS',
     description: 'Realistic LLM-assisted research draft containing an orphaned citation, placeholder DOI, arithmetic mismatch, uncited benchmark claim, and TBD marker.',
     content: `# Autonomous Diagnostic Triage with Multimodal Transformers
 
@@ -19,7 +19,7 @@ Final ablation results on the rural clinic split will be added in Table 3 (TBD).
   },
   {
     id: 'latex-manuscript',
-    name: 'LaTeX Preprint (\\cite & \\bibitem)',
+    name: 'LaTeX Preprint',
     badge: 'LATEX',
     description: 'LaTeX manuscript with \\cite{...} and \\bibitem{...} entries, demonstrating native LaTeX parsing plus a broken \\cite{unknown2025} key and ratio error.',
     content: `\\section{Introduction}
@@ -32,7 +32,7 @@ Neural code generation models achieved 14 of 20 (60%) pass@1 accuracy across ben
   },
   {
     id: 'student-essay-drift',
-    name: 'Student Literature Review (Citation Gaps)',
+    name: 'Student Review',
     badge: 'REVIEW',
     description: 'Undergraduate seminar review with uncited statistics, an unused bibliography source, and an unverified reference lacking a publication year.',
     content: `# Renewable Microgrids in Coastal Communities
@@ -48,7 +48,7 @@ Community-owned cooperatives achieved 94.2% uptime across 12 island pilots [2]. 
   },
   {
     id: 'clean-verified-paper',
-    name: 'Verified Camera-Ready Abstract (Grade A)',
+    name: 'Camera-Ready',
     badge: 'GRADE A',
     description: 'Clean, fully grounded manuscript where every quantitative claim is cited or scoped to own experiments, arithmetic reconciles, and all references verify.',
     content: `# Deterministic Wire-Format Auditing for Cryptographic Libraries

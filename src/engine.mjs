@@ -9,7 +9,7 @@ export const RULES = {
     weight: 18,
     category: 'Claim Grounding',
     summary: 'A sentence makes a concrete statistical, percentage, or benchmark claim without an inline citation.',
-    remediation: 'Attach a verified inline citation ([Author, Year], [1], or \\cite{key}) pointing to the primary source.'
+    remediation: 'Attach a verified inline citation ([1], \\cite{key}, or (Author, Year)) pointing to the primary source.'
   },
   VC002: {
     id: 'VC002',
@@ -36,7 +36,7 @@ export const RULES = {
     weight: 26,
     category: 'Hallucination Defense',
     summary: 'Reference contains a placeholder DOI, future/invalid year, or unverified template text commonly left by LLM drafts.',
-    remediation: 'Verify the exact paper title, authors, venue, and DOI against Crossref, arXiv, or DBLP.'
+    remediation: 'Verify the exact paper title, authors, venue, and DOI against Crossref, OpenAlex, or arXiv.'
   },
   VC005: {
     id: 'VC005',
@@ -62,44 +62,126 @@ export const RULES = {
     severity: 'CRITICAL',
     weight: 25,
     category: 'Submission Readiness',
-    summary: 'Unresolved marker (TBD, TODO, ??, [INSERT ...]) remains in the manuscript text.',
+    summary: 'Unresolved marker (TBD, TODO, FIXME, ??, XX%, [INSERT ...]) remains in the manuscript text.',
     remediation: 'Replace every placeholder with verified figures or remove incomplete sections prior to submission.'
   }
 };
 
 export function splitSections(text) {
+  const str = String(text || '');
+  // Standalone .bib file detection
+  if (/^\s*@[A-Za-z]+\s*\{/m.test(str) && !/(?:^|\n)#{1,3}\s+/m.test(str) && !/\\section\{/.test(str)) {
+    return { body: '', refsText: str, header: '', refsOffset: 0 };
+  }
   const refHeaderRe = /(?:^|\n)(?:#{0,3}\s*(?:References|Bibliography)|\\begin\{thebibliography\}(?:\{[^}]*\})?)\s*\n/i;
-  const match = text.match(refHeaderRe);
+  const match = str.match(refHeaderRe);
   if (!match) {
-    return { body: text, refsText: '', header: '' };
+    return { body: str, refsText: '', header: '', refsOffset: str.length };
   }
   const idx = match.index;
+  const refsOffset = idx + match[0].length;
   return {
-    body: text.slice(0, idx),
-    refsText: text.slice(idx + match[0].length),
-    header: match[0]
+    body: str.slice(0, idx),
+    refsText: str.slice(refsOffset),
+    header: match[0],
+    refsOffset
   };
 }
 
-export function parseReferences(refsText) {
+function normalizeAuthorYearKey(surname, year) {
+  return `${String(surname || '').toLowerCase().replace(/[^a-z]/g, '')}:${String(year || '')}`;
+}
+
+export function parseBibtexEntries(text) {
+  const entries = new Map();
+  const str = String(text || '');
+  const entryRe = /@([A-Za-z]+)\s*\{\s*([^,\s]+)\s*,([\s\S]*?)(?=\n\s*@|\s*$)/g;
+  for (const m of str.matchAll(entryRe)) {
+    const type = m[1].toLowerCase();
+    const key = m[2].trim();
+    const body = m[3];
+    const getField = (name) => {
+      const fRe = new RegExp(`\\b${name}\\s*=\\s*(?:\\{([\\s\\S]*?)\\}|"([^"]*)"|(\\d+))`, 'i');
+      const fm = body.match(fRe);
+      return fm ? (fm[1] ?? fm[2] ?? fm[3] ?? '').replace(/\s+/g, ' ').trim() : '';
+    };
+    const author = getField('author');
+    const title = getField('title');
+    const year = getField('year');
+    const doi = getField('doi');
+    const journal = getField('journal') || getField('booktitle');
+    const raw = [author, title, journal, year, doi ? `doi:${doi}` : ''].filter(Boolean).join('. ');
+    entries.set(key, {
+      key,
+      raw: raw || body.slice(0, 120).trim(),
+      format: 'bibtex',
+      bibType: type,
+      author,
+      title,
+      year,
+      doi,
+      offset: m.index
+    });
+  }
+  return entries;
+}
+
+export function parseReferences(refsText, baseOffset = 0) {
   const refs = new Map();
-  if (!refsText.trim()) return refs;
-  const cleaned = refsText.replace(/\\end\{thebibliography\}/gi, '').trim();
-  const lines = cleaned.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  for (const line of lines) {
+  if (!refsText || !refsText.trim()) return refs;
+
+  if (/@[A-Za-z]+\s*\{/.test(refsText)) {
+    const bibEntries = parseBibtexEntries(refsText);
+    for (const [k, v] of bibEntries.entries()) {
+      refs.set(k, { ...v, offset: baseOffset + v.offset });
+    }
+    if (refs.size > 0) return refs;
+  }
+
+  const cleaned = refsText.replace(/\\end\{thebibliography\}/gi, '');
+  const lineRe = /[^\n]+/g;
+  for (const lm of cleaned.matchAll(lineRe)) {
+    const line = lm[0].trim();
+    if (!line) continue;
+    const lineOffset = baseOffset + lm.index;
+
     const bibitemMatch = line.match(/^\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}\s*(.+)$/);
     if (bibitemMatch) {
-      refs.set(bibitemMatch[1].trim(), { key: bibitemMatch[1].trim(), raw: bibitemMatch[2], format: 'latex' });
+      const k = bibitemMatch[1].trim();
+      refs.set(k, { key: k, raw: bibitemMatch[2], format: 'latex', offset: lineOffset, lineText: line });
       continue;
     }
+
     const numMatch = line.match(/^\[(\d+)\]\s*(.+)$/);
     if (numMatch) {
-      refs.set(numMatch[1], { key: numMatch[1], raw: numMatch[2], format: 'md' });
+      refs.set(numMatch[1], { key: numMatch[1], raw: numMatch[2], format: 'md', offset: lineOffset, lineText: line });
       continue;
     }
+
+    const dotNumMatch = line.match(/^(\d+)\.\s+(.+)$/);
+    if (dotNumMatch) {
+      refs.set(dotNumMatch[1], { key: dotNumMatch[1], raw: dotNumMatch[2], format: 'ieee-dot', offset: lineOffset, lineText: line });
+      continue;
+    }
+
     const keyMatch = line.match(/^\[([A-Za-z][A-Za-z0-9_-]{1,30})\]\s*(.+)$/);
     if (keyMatch) {
-      refs.set(keyMatch[1], { key: keyMatch[1], raw: keyMatch[2], format: 'md' });
+      refs.set(keyMatch[1], { key: keyMatch[1], raw: keyMatch[2], format: 'md', offset: lineOffset, lineText: line });
+      continue;
+    }
+
+    // APA / Harvard author-year reference line: "Kaplan, J., ... (2020)." or "Kaplan et al., 2020."
+    const apaMatch = line.match(/^([A-Z][A-Za-z'-]{1,28})(?:,|\s+et\s+al\.|\s+&|\s+and)[\s\S]*?\(?((?:19|20)\d{2})[a-z]?\)?/);
+    if (apaMatch) {
+      const displayKey = `${apaMatch[1]} ${apaMatch[2]}`;
+      refs.set(displayKey, {
+        key: displayKey,
+        authorYearKey: normalizeAuthorYearKey(apaMatch[1], apaMatch[2]),
+        raw: line,
+        format: 'apa',
+        offset: lineOffset,
+        lineText: line
+      });
     }
   }
   return refs;
@@ -107,26 +189,114 @@ export function parseReferences(refsText) {
 
 function extractInlineCites(sentence) {
   const keys = [];
-  const bracketRe = /\[(\d+|[A-Za-z][A-Za-z0-9_-]{1,30})\]/g;
-  for (const m of sentence.matchAll(bracketRe)) {
-    keys.push(m[1]);
-  }
-  const latexCiteRe = /\\cite[a-z]*\{([^}]+)\}/g;
-  for (const m of sentence.matchAll(latexCiteRe)) {
+  let work = String(sentence || '');
+
+  // 1. LaTeX \cite, \citep, \citet with 0, 1, or 2 optional [...] arguments
+  const latexCiteRe = /\\cite[a-z]*(?:\[[^\]]*\])*\{([^}]+)\}/g;
+  for (const m of work.matchAll(latexCiteRe)) {
     for (const part of m[1].split(',')) {
       const k = part.trim();
-      if (k) keys.push(k);
+      if (k) keys.push({ key: k, raw: m[0], style: 'latex' });
     }
   }
+  // Strip LaTeX cite commands so optional [see][p. 12] args are never misread as bracket citations
+  work = work.replace(latexCiteRe, ' ');
+
+  // 2. Strip Markdown links [label](url) so link labels are never misread as citations
+  work = work.replace(/\[[^\]]+\]\([^)]+\)/g, ' ');
+
+  // 3. Strip [INSERT ...] placeholders so VC007 placeholders aren't double-counted as VC002
+  work = work.replace(/\[INSERT[^\]]*\]/gi, ' ');
+
+  // 4. Bracket citations: [1], [1, 2], [Smith2024], [Author, 2020]
+  const bracketRe = /\[([^\]]{1,45})\]/g;
+  for (const m of work.matchAll(bracketRe)) {
+    const inner = m[1].trim();
+    if (/^\d+(?:\s*,\s*\d+)*$/.test(inner)) {
+      for (const n of inner.split(',')) {
+        keys.push({ key: n.trim(), raw: m[0], style: 'bracket' });
+      }
+      continue;
+    }
+    if (/^[A-Za-z][A-Za-z0-9_-]{1,30}$/.test(inner)) {
+      keys.push({ key: inner, raw: m[0], style: 'bracket' });
+      continue;
+    }
+    const ayBracket = inner.match(/^([A-Z][A-Za-z'-]{1,28})(?:\s+et\s+al\.?)?,?\s+((?:19|20)\d{2})[a-z]?$/);
+    if (ayBracket) {
+      keys.push({
+        key: `${ayBracket[1]} ${ayBracket[2]}`,
+        authorYearKey: normalizeAuthorYearKey(ayBracket[1], ayBracket[2]),
+        raw: m[0],
+        style: 'apa'
+      });
+    }
+  }
+
+  // 5. Parenthetical APA/Harvard citations: (Kaplan et al., 2020; Hoffmann et al., 2022)
+  const parenRe = /\(([^()]{4,140})\)/g;
+  for (const m of work.matchAll(parenRe)) {
+    const inner = m[1];
+    const itemRe = /([A-Z][A-Za-z'-]{1,28})(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'-]+|and\s+[A-Z][A-Za-z'-]+))?,?\s+((?:19|20)\d{2})[a-z]?/g;
+    for (const im of inner.matchAll(itemRe)) {
+      keys.push({
+        key: `${im[1]} ${im[2]}`,
+        authorYearKey: normalizeAuthorYearKey(im[1], im[2]),
+        raw: m[0],
+        style: 'apa'
+      });
+    }
+  }
+
   return keys;
 }
 
-function extractSentences(body) {
-  return body
-    .replace(/\r/g, '')
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 15 && !s.startsWith('#') && !s.startsWith('\\begin') && !s.startsWith('\\end'));
+const ABBREV_RE = /\b(?:et\s+al|Fig|Figs|Eq|Eqs|Sec|Dr|Prof|Mr|Mrs|Ms|vs|e\.g|i\.e|p|pp|No|Vol|al)\.$/i;
+
+export function extractSentencesWithOffsets(body) {
+  const str = String(body || '');
+  const sentences = [];
+  let start = 0;
+  let i = 0;
+
+  const pushSlice = (sIdx, eIdx) => {
+    const raw = str.slice(sIdx, eIdx);
+    const leadingWs = raw.match(/^\s*/)[0].length;
+    const trimmed = raw.trim();
+    const absStart = sIdx + leadingWs;
+    if (
+      trimmed.length > 15 &&
+      !trimmed.startsWith('#') &&
+      !trimmed.startsWith('\\begin') &&
+      !trimmed.startsWith('\\end') &&
+      !trimmed.startsWith('\\section')
+    ) {
+      sentences.push({ text: trimmed, start: absStart, end: absStart + trimmed.length });
+    }
+  };
+
+  while (i < str.length) {
+    if (str[i] === '\n') {
+      pushSlice(start, i);
+      start = i + 1;
+      i += 1;
+      continue;
+    }
+    if ((str[i] === '.' || str[i] === '!' || str[i] === '?') && (i + 1 === str.length || /\s/.test(str[i + 1]))) {
+      const candidate = str.slice(start, i + 1);
+      if (str[i] === '.' && ABBREV_RE.test(candidate)) {
+        i += 1;
+        continue;
+      }
+      pushSlice(start, i + 1);
+      start = i + 1;
+    }
+    i += 1;
+  }
+  if (start < str.length) {
+    pushSlice(start, str.length);
+  }
+  return sentences;
 }
 
 function gradeFromScore(score) {
@@ -137,131 +307,227 @@ function gradeFromScore(score) {
   return 'F';
 }
 
+function resolveRefKey(citeObj, refs, authorYearIndex) {
+  if (refs.has(citeObj.key)) return citeObj.key;
+  if (citeObj.authorYearKey && authorYearIndex.has(citeObj.authorYearKey)) {
+    return authorYearIndex.get(citeObj.authorYearKey);
+  }
+  return null;
+}
+
 export function analyzeManuscript(rawText) {
   const input = String(rawText || '');
-  const { body, refsText } = splitSections(input);
-  const refs = parseReferences(refsText);
-  const sentences = extractSentences(body);
+  const { body, refsText, refsOffset } = splitSections(input);
+  const refs = parseReferences(refsText, refsOffset);
+  const authorYearIndex = new Map();
+  for (const [k, ref] of refs.entries()) {
+    if (ref.authorYearKey) {
+      authorYearIndex.set(ref.authorYearKey, k);
+    } else {
+      const m = ref.raw.match(/^([A-Z][A-Za-z'-]{1,28})[\s\S]*?\b((?:19|20)\d{2})\b/);
+      if (m) authorYearIndex.set(normalizeAuthorYearKey(m[1], m[2]), k);
+    }
+  }
+
+  const sentences = extractSentencesWithOffsets(body);
   const findings = [];
 
-  const addFinding = (ruleId, evidence, location, snippet = '') => {
+  const addFinding = (ruleId, evidence, location, snippet = '', start = -1, end = -1) => {
     findings.push({
       ...RULES[ruleId],
       evidence,
       location,
-      snippet
+      snippet,
+      start,
+      end
     });
   };
 
   const citedKeys = new Set();
+  const orphanCiteMap = new Map();
   const claimNodes = [];
   const edges = [];
   const citedClaims = [];
 
-  sentences.forEach((sentence, idx) => {
+  sentences.forEach((sObj, idx) => {
+    const sentence = sObj.text;
     const sId = `S${idx + 1}`;
     const citesInSentence = extractInlineCites(sentence);
-    citesInSentence.forEach((k) => citedKeys.add(k));
-    if (citesInSentence.length > 0) {
-      citedClaims.push({ id: sId, index: idx + 1, sentence, citeKeys: citesInSentence });
+    const resolvedKeysInSentence = [];
+
+    for (const c of citesInSentence) {
+      const resolved = resolveRefKey(c, refs, authorYearIndex);
+      const effectiveKey = resolved || c.key;
+      citedKeys.add(effectiveKey);
+      resolvedKeysInSentence.push(effectiveKey);
+      if (!resolved && !orphanCiteMap.has(effectiveKey)) {
+        const localIdx = sentence.indexOf(c.raw);
+        const absStart = localIdx >= 0 ? sObj.start + localIdx : sObj.start;
+        orphanCiteMap.set(effectiveKey, { raw: c.raw, start: absStart, end: absStart + c.raw.length });
+      }
     }
 
-    const placeholder = sentence.match(/\b(TBD|TODO|FIXME|\?\?|XX%|\[INSERT[^\]]*\])\b/i);
+    if (resolvedKeysInSentence.length > 0) {
+      citedClaims.push({ id: sId, index: idx + 1, sentence, citeKeys: [...new Set(resolvedKeysInSentence)] });
+    }
+
+    // VC007: Unresolved draft placeholders (fixed: no \b around non-word ?? or [INSERT ...])
+    const placeholder = sentence.match(/(?:\b(?:TBD|TODO|FIXME|XX%)\b|\?\?|\[INSERT[^\]]*\])/i);
     if (placeholder) {
-      addFinding('VC007', `Unresolved marker "${placeholder[0]}" in: "${sentence.slice(0, 95)}..."`, `Sentence ${idx + 1}`, placeholder[0]);
+      const absStart = sObj.start + placeholder.index;
+      addFinding(
+        'VC007',
+        `Unresolved marker "${placeholder[0]}" in: "${sentence.slice(0, 95)}${sentence.length > 95 ? '...' : ''}"`,
+        `Sentence ${idx + 1}`,
+        placeholder[0],
+        absStart,
+        absStart + placeholder[0].length
+      );
     }
 
+    // VC006: Unhedged superlative / overclaim
     const overclaim = sentence.match(/\b(100%\s+(?:accurate|effective|guaranteed)|proves?\s+conclusively|first\s+ever|completely\s+eliminates|undisputed)\b/i);
     if (overclaim) {
-      addFinding('VC006', `Unhedged claim "${overclaim[0]}" in: "${sentence.slice(0, 95)}..."`, `Sentence ${idx + 1}`, overclaim[0]);
+      const absStart = sObj.start + overclaim.index;
+      addFinding(
+        'VC006',
+        `Unhedged claim "${overclaim[0]}" in: "${sentence.slice(0, 95)}${sentence.length > 95 ? '...' : ''}"`,
+        `Sentence ${idx + 1}`,
+        overclaim[0],
+        absStart,
+        absStart + overclaim[0].length
+      );
     }
 
-    const ratioMatch = sentence.match(/\b(\d+)\s+(?:of|out of)\s+(\d+)\s*\((\d+(?:\.\d+)?)%\)/i);
-    if (ratioMatch) {
+    // VC005 (part 1): Ratio-to-percentage mismatch (supports "16 of 20 (75%)", "16/20 (75%)", "14 out of 20 subjects (60%)")
+    const ratioRe = /\b(\d+)\s*(?:\/|\s+(?:of|out of)\s+)\s*(\d+)(?:\s+[A-Za-z][A-Za-z0-9_-]{1,20}){0,2}\s*\((\d+(?:\.\d+)?)%\)/gi;
+    for (const ratioMatch of sentence.matchAll(ratioRe)) {
       const num = Number(ratioMatch[1]);
       const den = Number(ratioMatch[2]);
       const statedPct = Number(ratioMatch[3]);
-      if (den > 0) {
+      if (den > 0 && num <= den) {
         const expected = (num / den) * 100;
         if (Math.abs(expected - statedPct) > 0.6) {
+          const absStart = sObj.start + ratioMatch.index;
           addFinding(
             'VC005',
             `Ratio ${num}/${den} equals ${expected.toFixed(1)}%, but text states ${statedPct}%`,
             `Sentence ${idx + 1}`,
-            ratioMatch[0]
+            ratioMatch[0],
+            absStart,
+            absStart + ratioMatch[0].length
           );
         }
       }
     }
 
-    if (/breakdown|split|composed of|consisting of|distributed/i.test(sentence)) {
-      const pcts = [...sentence.matchAll(/(\d+(?:\.\d+)?)%/g)].map((m) => Number(m[1]));
+    // VC005 (part 2): Breakdown percentage sum mismatch (excludes "95% CI" / "99% confidence interval")
+    if (/\b(?:breakdown|split|composed of|consisting of|comprised|made up of|distributed)\b/i.test(sentence)) {
+      const strippedCi = sentence.replace(/\b\d+(?:\.\d+)?%\s*(?:CI|confidence\s+interval)\b/gi, '');
+      const pctMatches = [...strippedCi.matchAll(/(\d+(?:\.\d+)?)%/g)];
+      const pcts = pctMatches.map((m) => Number(m[1]));
       if (pcts.length >= 2) {
         const total = pcts.reduce((a, b) => a + b, 0);
         if (Math.abs(total - 100) > 1.0) {
+          const firstPctStr = `${pcts[0]}%`;
+          const localIdx = sentence.indexOf(firstPctStr);
+          const absStart = localIdx >= 0 ? sObj.start + localIdx : sObj.start;
           addFinding(
             'VC005',
             `Percentage breakdown (${pcts.join('% + ')}%) sums to ${total.toFixed(1)}% instead of 100%`,
             `Sentence ${idx + 1}`,
-            `${pcts[0]}%`
+            firstPctStr,
+            absStart,
+            absStart + firstPctStr.length
           );
         }
       }
     }
 
+    // VC001: Uncited quantitative claim
     const hasQuantClaim =
       /\b\d+(?:\.\d+)?%|\b\d+(?:\.\d+)?x\s+(?:faster|higher|lower|more|less)\b|\bp\s*<\s*0\.\d+\b|\breduced\s+by\s+\d+|\boutperform(?:s|ed)\s+.+\s+by\s+\d+/i.test(
         sentence
       );
-    const isSelfExperiment = /\b(our\s+(?:experiments?|evaluation|benchmark|study|results)|we\s+(?:measured|observed|found|evaluated))\b/i.test(sentence);
+    const isSelfExperiment = /\b(our\s+(?:experiments?|evaluation|benchmark|study|results|cohort|dataset|data|sample|ablation|analysis|pipeline)|we\s+(?:measured|observed|found|evaluated|collected))\b/i.test(
+      sentence
+    );
 
-    if (hasQuantClaim && citesInSentence.length === 0 && !isSelfExperiment) {
-      addFinding('VC001', `Uncited quantitative claim: "${sentence.slice(0, 105)}..."`, `Sentence ${idx + 1}`, sentence.slice(0, 48));
+    if (hasQuantClaim && resolvedKeysInSentence.length === 0 && !isSelfExperiment) {
+      const snip = sentence.slice(0, 48);
+      addFinding(
+        'VC001',
+        `Uncited quantitative claim: "${sentence.slice(0, 105)}${sentence.length > 105 ? '...' : ''}"`,
+        `Sentence ${idx + 1}`,
+        snip,
+        sObj.start,
+        sObj.start + snip.length
+      );
       claimNodes.push({ id: sId, label: `Claim ${idx + 1}`, kind: 'claim', status: 'UNCITED' });
-    } else if (citesInSentence.length > 0) {
-      const allValid = citesInSentence.every((k) => refs.has(k));
+    } else if (resolvedKeysInSentence.length > 0) {
+      const uniqueKeys = [...new Set(resolvedKeysInSentence)];
+      const allValid = uniqueKeys.every((k) => refs.has(k));
       claimNodes.push({ id: sId, label: `Claim ${idx + 1}`, kind: 'claim', status: allValid ? 'GROUNDED' : 'ORPHAN' });
-      for (const k of citesInSentence) {
+      for (const k of uniqueKeys) {
         edges.push({ from: sId, to: `REF:${k}`, status: refs.has(k) ? 'GROUNDED' : 'ORPHAN' });
       }
     }
   });
 
-  for (const key of citedKeys) {
-    if (!refs.has(key)) {
-      const latexNeedle = `\\cite{${key}}`;
-      const snip = input.includes(latexNeedle) ? latexNeedle : `[${key}]`;
-      addFinding('VC002', `Inline citation [${key}] has no matching entry in References`, `Citation [${key}]`, snip);
-    }
+  // VC002: Orphaned inline citations
+  for (const [key, info] of orphanCiteMap.entries()) {
+    addFinding(
+      'VC002',
+      `Inline citation [${key}] has no matching entry in References`,
+      `Citation [${key}]`,
+      info.raw,
+      info.start,
+      info.end
+    );
   }
 
+  // VC003 & VC004: Bibliography checks
   const refNodes = [];
   for (const [key, ref] of refs.entries()) {
     let refStatus = citedKeys.has(key) ? 'GROUNDED' : 'UNUSED';
-    const refSnip = ref.format === 'latex' ? `\\bibitem{${key}}` : `[${key}]`;
-    if (!citedKeys.has(key)) {
-      addFinding('VC003', `Reference [${key}] is listed in bibliography but never cited in text`, `Reference [${key}]`, refSnip);
+    const refSnip = ref.format === 'latex' ? `\\bibitem{${key}}` : ref.format === 'ieee-dot' ? `${key}.` : `[${key}]`;
+    const refStart = typeof ref.offset === 'number' ? ref.offset : input.indexOf(refSnip);
+
+    if (!citedKeys.has(key) && body.trim().length > 0) {
+      addFinding(
+        'VC003',
+        `Reference [${key}] is listed in bibliography but never cited in text`,
+        `Reference [${key}]`,
+        refSnip,
+        refStart,
+        refStart >= 0 ? refStart + refSnip.length : -1
+      );
     }
 
-    const suspiciousDoi = /10\.0000\/|10\.1234\/|example\.com|placeholder|et al\.,\s*202[89]|203\d/i.test(ref.raw);
-    const missingYear = !/\b(19|20)\d{2}\b/.test(ref.raw);
-    if (suspiciousDoi || missingYear) {
+    // Strip arXiv IDs (e.g., arXiv:2401.12034) and DOIs before checking for future years
+    const yearScanText = ref.raw.replace(/arXiv:\d{4}\.\d{4,5}(?:v\d+)?/gi, '').replace(/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/g, '');
+    const suspiciousDoi = /10\.0000\/|10\.1234\/|example\.com|placeholder/i.test(ref.raw);
+    const futureYear = /(?:\b202[89]\b|\b203\d\b)/.test(yearScanText);
+    const missingYear = !/\b(?:19|20)\d{2}\b/.test(yearScanText);
+    if (suspiciousDoi || futureYear || missingYear) {
       refStatus = 'SUSPICIOUS';
+      const reason = suspiciousDoi || futureYear ? 'placeholder/invalid DOI or future year' : 'missing publication year';
+      const snip = ref.raw.slice(0, 40);
       addFinding(
         'VC004',
-        `Reference [${key}] has ${suspiciousDoi ? 'placeholder/invalid DOI or future year' : 'missing publication year'}: "${ref.raw.slice(0, 85)}"`,
+        `Reference [${key}] has ${reason}: "${ref.raw.slice(0, 85)}"`,
         `Reference [${key}]`,
-        ref.raw.slice(0, 40)
+        snip,
+        refStart,
+        refStart >= 0 ? refStart + Math.min(40, (ref.lineText || ref.raw).length) : -1
       );
     }
 
     refNodes.push({ id: `REF:${key}`, label: `[${key}]`, kind: 'ref', status: refStatus });
   }
 
-  for (const key of citedKeys) {
-    if (!refs.has(key)) {
-      refNodes.push({ id: `REF:${key}`, label: `[${key}] Missing`, kind: 'ref', status: 'ORPHAN' });
-    }
+  for (const key of orphanCiteMap.keys()) {
+    refNodes.push({ id: `REF:${key}`, label: `[${key}] Missing`, kind: 'ref', status: 'ORPHAN' });
   }
 
   const penalty = findings.reduce((acc, f) => acc + f.weight, 0);
@@ -294,6 +560,8 @@ export function analyzeManuscript(rawText) {
     graph: {
       claims: claimNodes.slice(0, 8),
       refs: refNodes.slice(0, 8),
+      totalClaims: claimNodes.length,
+      totalRefs: refNodes.length,
       edges
     }
   };
@@ -303,19 +571,22 @@ export function autoFixManuscript(rawText) {
   let fixed = String(rawText || '');
   const edits = [];
 
-  fixed = fixed.replace(/\b(\d+)\s+(of|out of)\s+(\d+)\s*\((\d+(?:\.\d+)?)%\)/gi, (full, nStr, prep, dStr, pctStr) => {
-    const num = Number(nStr);
-    const den = Number(dStr);
-    const stated = Number(pctStr);
-    if (den > 0) {
-      const exact = ((num / den) * 100).toFixed(1);
-      if (Math.abs(Number(exact) - stated) > 0.6) {
-        edits.push(`Corrected ratio ${num}/${den}: ${stated}% -> ${exact}% (VC005).`);
-        return `${num} ${prep} ${den} (${exact}%)`;
+  fixed = fixed.replace(
+    /\b(\d+)(\s*(?:\/|\s+(?:of|out of)\s+)\s*)(\d+)((?:\s+[A-Za-z][A-Za-z0-9_-]{1,20}){0,2}\s*)\((\d+(?:\.\d+)?)%\)/gi,
+    (full, nStr, sep, dStr, noun, pctStr) => {
+      const num = Number(nStr);
+      const den = Number(dStr);
+      const stated = Number(pctStr);
+      if (den > 0 && num <= den) {
+        const exact = ((num / den) * 100).toFixed(1);
+        if (Math.abs(Number(exact) - stated) > 0.6) {
+          edits.push(`Corrected ratio ${num}/${den}: ${stated}% -> ${exact}% (VC005).`);
+          return `${num}${sep}${den}${noun}(${exact}%)`;
+        }
       }
+      return full;
     }
-    return full;
-  });
+  );
 
   const overclaimMap = [
     [/\bproves?\s+conclusively\b/gi, 'indicates within our evaluation'],
@@ -332,18 +603,26 @@ export function autoFixManuscript(rawText) {
   }
 
   const { body, refsText, header } = splitSections(fixed);
-  if (refsText) {
+  if (refsText && body.trim()) {
+    const refs = parseReferences(refsText);
+    const authorYearIndex = new Map();
+    for (const [k, r] of refs.entries()) {
+      if (r.authorYearKey) authorYearIndex.set(r.authorYearKey, k);
+    }
     const cited = new Set();
-    for (const s of extractSentences(body)) {
-      extractInlineCites(s).forEach((k) => cited.add(k));
+    for (const sObj of extractSentencesWithOffsets(body)) {
+      for (const c of extractInlineCites(sObj.text)) {
+        const resolved = resolveRefKey(c, refs, authorYearIndex);
+        cited.add(resolved || c.key);
+      }
     }
     const keptLines = [];
     let removedCount = 0;
     for (const line of refsText.split(/\n/)) {
       const trimmed = line.trim();
-      const m = trimmed.match(/^(?:\[(\d+|[A-Za-z][A-Za-z0-9_-]{1,30})\]|\\bibitem(?:\[[^\]]*\])?\{([^}]+)\})/);
+      const m = trimmed.match(/^(?:\[(\d+|[A-Za-z][A-Za-z0-9_-]{1,30})\]|(\d+)\.\s+|\\bibitem(?:\[[^\]]*\])?\{([^}]+)\})/);
       if (m) {
-        const key = (m[1] || m[2]).trim();
+        const key = (m[1] || m[2] || m[3]).trim();
         if (!cited.has(key)) {
           removedCount += 1;
           edits.push(`Removed unused bibliography entry [${key}] (VC003).`);
@@ -381,6 +660,31 @@ export function computeLineDiff(beforeText, afterText) {
   return diff;
 }
 
+export function cosineSimilarity(vecA, vecB) {
+  if (!vecA || !vecB || vecA.length !== vecB.length || vecA.length === 0) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < vecA.length; i += 1) {
+    dot += vecA[i] * vecB[i];
+    normA += vecA[i] * vecA[i];
+    normB += vecB[i] * vecB[i];
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom === 0 ? 0 : dot / denom;
+}
+
+export function classifySemanticScore(similarity, hasAbstract) {
+  const pct = Math.round(Math.max(0, Math.min(1, similarity)) * 100);
+  if (!hasAbstract) {
+    if (similarity >= 0.35) return { status: 'ALIGNED', scorePct: pct, mode: 'title-only' };
+    return { status: 'TITLE-ONLY', scorePct: pct, mode: 'title-only' };
+  }
+  if (similarity >= 0.42) return { status: 'ALIGNED', scorePct: pct, mode: 'embedding' };
+  if (similarity >= 0.26) return { status: 'PARTIAL', scorePct: pct, mode: 'embedding' };
+  return { status: 'MISATTRIBUTED', scorePct: pct, mode: 'embedding' };
+}
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'across', 'using',
   'based', 'over', 'study', 'paper', 'results', 'show', 'demonstrated', 'previous',
@@ -399,22 +703,38 @@ function domainTokens(text) {
 }
 
 export function evaluateClaimSupport(claimSentence, paperTitle, paperAbstract = '') {
+  const hasAbstract = Boolean(String(paperAbstract || '').trim());
   const claimTok = domainTokens(claimSentence);
   const srcTok = domainTokens(`${paperTitle || ''} ${paperAbstract || ''}`);
   if (claimTok.size === 0 || srcTok.size === 0) {
-    return { status: 'UNSCORED', overlapCount: 0, sharedTerms: [] };
+    return { status: 'UNSCORED', overlapCount: 0, sharedTerms: [], hasAbstract };
   }
   const shared = [];
   for (const w of claimTok) {
     if (srcTok.has(w)) shared.push(w);
   }
   if (shared.length >= 2) {
-    return { status: 'ALIGNED', overlapCount: shared.length, sharedTerms: shared.slice(0, 6) };
+    return { status: 'ALIGNED', overlapCount: shared.length, sharedTerms: shared.slice(0, 6), hasAbstract };
   }
   if (shared.length === 1) {
-    return { status: 'PARTIAL', overlapCount: 1, sharedTerms: shared };
+    return { status: 'PARTIAL', overlapCount: 1, sharedTerms: shared, hasAbstract };
   }
-  return { status: 'MISATTRIBUTED', overlapCount: 0, sharedTerms: [] };
+  if (!hasAbstract) {
+    return { status: 'TITLE-ONLY', overlapCount: 0, sharedTerms: [], hasAbstract: false };
+  }
+  return { status: 'MISATTRIBUTED', overlapCount: 0, sharedTerms: [], hasAbstract: true };
+}
+
+export function reconstructOpenAlexAbstract(invertedIndex) {
+  if (!invertedIndex || typeof invertedIndex !== 'object') return '';
+  const words = [];
+  for (const [token, positions] of Object.entries(invertedIndex)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      words[pos] = token;
+    }
+  }
+  return words.filter(Boolean).join(' ');
 }
 
 export function tokenOverlapSimilarity(a, b) {
@@ -442,16 +762,35 @@ export function generateVerifiedBibtex(rawText) {
   const entries = [];
 
   for (const [key, ref] of refs.entries()) {
+    if (ref.format === 'bibtex') {
+      entries.push(
+        `@${ref.bibType || 'article'}{${key},\n` +
+        (ref.author ? `  author = {${ref.author}},\n` : '') +
+        (ref.title ? `  title = {${ref.title}},\n` : '') +
+        (ref.year ? `  year = {${ref.year}},\n` : '') +
+        (ref.doi ? `  doi = {${ref.doi}},\n` : '') +
+        `}`
+      );
+      continue;
+    }
     const yearMatch = ref.raw.match(/\b((?:19|20)\d{2})\b/);
     const year = yearMatch ? yearMatch[1] : 'n.d.';
     const doiMatch = ref.raw.match(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/);
-    const cleanTitle = ref.raw.replace(/\s*\(?(?:19|20)\d{2}\)?\.?/g, '').slice(0, 90).trim();
+    const doi = doiMatch ? doiMatch[1].replace(/[.,;]$/, '') : '';
+    const withoutDoi = ref.raw.replace(/\bdoi:\s*10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '').trim();
+    const parts = withoutDoi.split(/\.\s+/).map((p) => p.trim()).filter(Boolean);
+    const author = parts.length >= 2 ? parts[0] : 'Unknown';
+    const title = (parts.length >= 2 ? parts[1] : parts[0] || ref.raw).replace(/\s*\(?(?:19|20)\d{2}\)?\.?/g, '').trim();
+    const venue = parts.length >= 3 ? parts.slice(2).join('. ').replace(/\s*\(?(?:19|20)\d{2}\)?\.?/g, '').trim() : '';
+
     entries.push(
-      `@misc{ref_${key.replace(/[^A-Za-z0-9]/g, '_')},\n` +
-      `  title = {${cleanTitle}},\n` +
+      `@article{ref_${key.replace(/[^A-Za-z0-9]/g, '_')},\n` +
+      `  author = {${author}},\n` +
+      `  title = {${title}},\n` +
+      (venue ? `  journal = {${venue}},\n` : '') +
       `  year = {${year}},\n` +
-      (doiMatch ? `  doi = {${doiMatch[1]}},\n` : '') +
-      `  note = {Extracted by VeriCite AI}\n` +
+      (doi ? `  doi = {${doi}},\n` : '') +
+      `  note = {Audited by VeriCite AI}\n` +
       `}`
     );
   }
