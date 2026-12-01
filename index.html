@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VeriCite AI — Research Claim Grounding &amp; Citation Integrity Workbench</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">VC</div>
+      <div>
+        <h1>VeriCite AI</h1>
+        <p class="tagline">Real-Time Claim Grounding, Citation Integrity &amp; Numerical Audit Studio</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-export-bib" class="btn btn-secondary" type="button">Export BibTeX</button>
+      <button id="btn-export-md" class="btn btn-secondary" type="button">Export Report (.md)</button>
+      <button id="btn-verify-dois" class="btn btn-primary" type="button">Verify DOIs Live (Crossref)</button>
+    </div>
+  </header>
+
+  <section class="preset-bar" aria-label="Sample manuscripts">
+    <span class="preset-label">Load Sample:</span>
+    <div id="preset-buttons" class="preset-buttons"></div>
+  </section>
+
+  <main class="workspace">
+    <section class="pane editor-pane">
+      <div class="pane-header">
+        <h2>Manuscript &amp; References</h2>
+        <span id="editor-meta" class="meta-pill">0 sentences &middot; 0 refs</span>
+      </div>
+      <textarea id="manuscript-input" spellcheck="false" placeholder="Paste your research abstract, literature review, or Markdown/LaTeX draft with a ## References section..."></textarea>
+      <div class="editor-footer">
+        <span class="hint">Deterministic engine runs locally in &lt;1 ms on every edit.</span>
+        <button id="btn-clear" class="btn btn-ghost" type="button">Clear</button>
+      </div>
+    </section>
+
+    <section class="pane results-pane">
+      <div class="score-banner">
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 120 120" class="gauge-svg" aria-label="Trust score gauge">
+            <circle cx="60" cy="60" r="50" class="gauge-bg"></circle>
+            <circle id="gauge-arc" cx="60" cy="60" r="50" class="gauge-arc" stroke-dasharray="314.16" stroke-dashoffset="314.16"></circle>
+          </svg>
+          <div class="gauge-center">
+            <span id="score-number">100</span>
+            <span id="score-grade" class="grade-badge">A</span>
+          </div>
+        </div>
+        <div class="score-details">
+          <h2 id="score-headline">Camera-Ready Integrity</h2>
+          <p id="score-sub" class="muted">Every quantitative claim is grounded and all citations reconcile.</p>
+          <div class="stat-chips" id="stat-chips"></div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="findings" type="button">Findings (<span id="tab-count-findings">0</span>)</button>
+        <button class="tab" data-tab="graph" type="button">Claim-Citation Graph</button>
+        <button class="tab" data-tab="ai-review" type="button">AI Peer Reviewer</button>
+        <button class="tab" data-tab="doi-check" type="button">Live DOI Verifier</button>
+      </div>
+
+      <div id="panel-findings" class="tab-panel active">
+        <div id="findings-list" class="findings-list"></div>
+      </div>
+
+      <div id="panel-graph" class="tab-panel">
+        <p class="panel-intro">Visualizes how inline claims in your manuscript map to bibliography entries. Red nodes highlight uncited quantitative claims, missing references, or suspicious metadata.</p>
+        <div id="graph-container" class="graph-container"></div>
+      </div>
+
+      <div id="panel-ai-review" class="tab-panel">
+        <div class="ai-controls">
+          <div class="ai-key-row">
+            <input id="gemini-key" type="password" placeholder="Optional: Gemini key (stays in browser memory only)" autocomplete="off">
+            <button id="btn-run-ai" class="btn btn-primary" type="button">Run AI Peer Review</button>
+          </div>
+          <p class="hint">With a Gemini key, VeriCite calls <code>gemini-2.5-flash</code> for deep semantic critique &amp; hedged rewrites. Without one, it runs our built-in deterministic peer-review rubric instantly.</p>
+        </div>
+        <div id="ai-output" class="ai-output">
+          <p class="muted">Click <strong>Run AI Peer Review</strong> to generate targeted revision suggestions and claim-hedging rewrites.</p>
+        </div>
+      </div>
+
+      <div id="panel-doi-check" class="tab-panel">
+        <p class="panel-intro">Queries the public Crossref REST API (<code>api.crossref.org</code>) to verify that every DOI in your References section resolves to a real published work.</p>
+        <div id="doi-results" class="findings-list">
+          <p class="muted">Click <strong>Verify DOIs Live (Crossref)</strong> in the top bar to validate DOIs in your bibliography.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Built for SLAY HACKS 2026 &middot; VeriCite AI &middot; Client-side privacy-first verification</span>
+    <span>MIT Licensed Open Source</span>
+  </footer>
+
+  <script type="module" src="src/app.mjs"></script>
+</body>
+</html>
