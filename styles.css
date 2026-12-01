@@ -48,16 +48,19 @@ body {
 .brand h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.02em; }
 .tagline { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
 
-.top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.top-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 .btn {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 14px;
-  font-size: 0.84rem;
+  font-size: 0.83rem;
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.12s ease, background 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .btn:hover { transform: translateY(-1px); }
 .btn-primary {
@@ -65,8 +68,14 @@ body {
   border-color: transparent;
   color: #fff;
 }
+.btn-accent {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border-color: transparent;
+  color: #fff;
+}
 .btn-secondary { background: var(--surface-2); color: var(--text); }
 .btn-ghost { background: transparent; color: var(--muted); }
+.upload-label { user-select: none; }
 
 .preset-bar {
   display: flex;
@@ -119,6 +128,11 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+.pane.dragover {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.25);
 }
 
 .pane-header {
@@ -127,8 +141,11 @@ body {
   align-items: center;
   padding: 14px 16px;
   border-bottom: 1px solid var(--border);
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .pane-header h2 { margin: 0; font-size: 0.96rem; }
+.sub-hint { font-weight: 400; font-size: 0.76rem; color: var(--muted); }
 .meta-pill {
   font-family: var(--mono);
   font-size: 0.76rem;
@@ -140,17 +157,27 @@ body {
 
 #manuscript-input {
   flex: 1;
-  min-height: 480px;
+  min-height: 460px;
   background: #0d1326;
   color: var(--text);
   border: none;
   padding: 16px;
   font-family: var(--mono);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.6;
   resize: vertical;
   outline: none;
 }
+
+.autofix-banner {
+  background: rgba(16, 185, 129, 0.12);
+  border-top: 1px solid rgba(16, 185, 129, 0.4);
+  padding: 10px 16px;
+  font-size: 0.8rem;
+  color: #a7f3d0;
+  line-height: 1.45;
+}
+.autofix-banner ul { margin: 4px 0 0; padding-left: 18px; }
 
 .editor-footer {
   display: flex;
@@ -185,9 +212,10 @@ body {
   padding: 1px 7px; border-radius: 999px; background: rgba(16, 185, 129, 0.18); color: var(--green);
 }
 
+.score-details { flex: 1; min-width: 0; }
 .score-details h2 { margin: 0 0 4px; font-size: 1.05rem; }
 .score-details p { margin: 0 0 10px; }
-.stat-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.stat-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .chip {
   font-family: var(--mono); font-size: 0.74rem; padding: 3px 8px; border-radius: 6px;
   border: 1px solid var(--border); background: var(--surface-2);
@@ -195,6 +223,16 @@ body {
 .chip.crit { border-color: var(--red); color: #fda4af; }
 .chip.high { border-color: var(--amber); color: #fcd34d; }
 .chip.ok { border-color: var(--green); color: #6ee7b7; }
+
+.pillar-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 1fr));
+  gap: 8px 14px;
+}
+.pillar-item { font-size: 0.73rem; color: var(--muted); }
+.pillar-row { display: flex; justify-content: space-between; margin-bottom: 3px; font-family: var(--mono); }
+.pillar-track { height: 5px; background: #232f5a; border-radius: 999px; overflow: hidden; }
+.pillar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
 
 .tabs {
   display: flex;
@@ -226,7 +264,10 @@ body {
   border-left: 4px solid var(--accent);
   border-radius: 10px;
   padding: 12px 14px;
+  cursor: pointer;
+  transition: transform 0.1s ease;
 }
+.finding-card:hover { transform: translateX(2px); }
 .finding-card.CRITICAL { border-left-color: var(--red); }
 .finding-card.HIGH { border-left-color: var(--amber); }
 .finding-card.MEDIUM { border-left-color: #38bdf8; }
@@ -283,4 +324,3 @@ body {
   flex-wrap: wrap;
   gap: 8px;
 }
-.footer a { color: var(--accent-2); text-decoration: none; }

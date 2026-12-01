@@ -18,6 +18,19 @@ Final ablation results on the rural clinic split will be added in Table 3 (TBD).
 [3] Devlin, J. et al. BERT: Pre-training of Deep Bidirectional Transformers. NAACL 2019.`
   },
   {
+    id: 'latex-manuscript',
+    name: 'LaTeX Preprint (\\cite & \\bibitem)',
+    badge: 'LATEX',
+    description: 'LaTeX manuscript with \\cite{...} and \\bibitem{...} entries, demonstrating native LaTeX parsing plus a broken \\cite{unknown2025} key and ratio error.',
+    content: `\\section{Introduction}
+Neural code generation models achieved 14 of 20 (60%) pass@1 accuracy across benchmark tasks \\cite{chen2021codex}. However, static verification remains essential to catch subtle memory-safety regressions \\cite{unknown2025}.
+
+\\begin{thebibliography}{9}
+\\bibitem{chen2021codex} Chen, M. et al. Evaluating Large Language Models Trained on Code. arXiv:2107.03374, 2021.
+\\bibitem{unused2020} Brown, T. et al. Language Models are Few-Shot Learners. NeurIPS 2020.
+\\end{thebibliography}`
+  },
+  {
     id: 'student-essay-drift',
     name: 'Student Literature Review (Citation Gaps)',
     badge: 'REVIEW',

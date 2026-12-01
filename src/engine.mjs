@@ -1,4 +1,4 @@
-// VeriCite AI — Deterministic Claim Grounding, Citation Integrity & Numerical Consistency Engine
+// VeriCite AI — Deterministic Claim Grounding, Citation Integrity, Auto-Fix & Similarity Engine
 // Zero-dependency ES module usable in both browser and Node.js.
 
 export const RULES = {
@@ -9,7 +9,7 @@ export const RULES = {
     weight: 18,
     category: 'Claim Grounding',
     summary: 'A sentence makes a concrete statistical, percentage, or benchmark claim without an inline citation.',
-    remediation: 'Attach a verified inline citation ([Author, Year] or [1]) pointing to the primary dataset or paper.'
+    remediation: 'Attach a verified inline citation ([Author, Year], [1], or \\cite{key}) pointing to the primary source.'
   },
   VC002: {
     id: 'VC002',
@@ -67,35 +67,58 @@ export const RULES = {
   }
 };
 
-function splitSections(text) {
-  const refHeaderRe = /(?:^|\n)#{0,3}\s*(?:References|Bibliography)\s*\n/i;
+export function splitSections(text) {
+  const refHeaderRe = /(?:^|\n)(?:#{0,3}\s*(?:References|Bibliography)|\\begin\{thebibliography\}(?:\{[^}]*\})?)\s*\n/i;
   const match = text.match(refHeaderRe);
   if (!match) {
-    return { body: text, refsText: '' };
+    return { body: text, refsText: '', header: '' };
   }
   const idx = match.index;
   return {
     body: text.slice(0, idx),
-    refsText: text.slice(idx + match[0].length)
+    refsText: text.slice(idx + match[0].length),
+    header: match[0]
   };
 }
 
-function parseReferences(refsText) {
+export function parseReferences(refsText) {
   const refs = new Map();
   if (!refsText.trim()) return refs;
-  const lines = refsText.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const cleaned = refsText.replace(/\\end\{thebibliography\}/gi, '').trim();
+  const lines = cleaned.split(/\n+/).map((l) => l.trim()).filter(Boolean);
   for (const line of lines) {
+    const bibitemMatch = line.match(/^\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}\s*(.+)$/);
+    if (bibitemMatch) {
+      refs.set(bibitemMatch[1].trim(), { key: bibitemMatch[1].trim(), raw: bibitemMatch[2], format: 'latex' });
+      continue;
+    }
     const numMatch = line.match(/^\[(\d+)\]\s*(.+)$/);
     if (numMatch) {
-      refs.set(numMatch[1], { key: numMatch[1], raw: numMatch[2] });
+      refs.set(numMatch[1], { key: numMatch[1], raw: numMatch[2], format: 'md' });
       continue;
     }
     const keyMatch = line.match(/^\[([A-Za-z][A-Za-z0-9_-]{1,30})\]\s*(.+)$/);
     if (keyMatch) {
-      refs.set(keyMatch[1], { key: keyMatch[1], raw: keyMatch[2] });
+      refs.set(keyMatch[1], { key: keyMatch[1], raw: keyMatch[2], format: 'md' });
     }
   }
   return refs;
+}
+
+function extractInlineCites(sentence) {
+  const keys = [];
+  const bracketRe = /\[(\d+|[A-Za-z][A-Za-z0-9_-]{1,30})\]/g;
+  for (const m of sentence.matchAll(bracketRe)) {
+    keys.push(m[1]);
+  }
+  const latexCiteRe = /\\cite[a-z]*\{([^}]+)\}/g;
+  for (const m of sentence.matchAll(latexCiteRe)) {
+    for (const part of m[1].split(',')) {
+      const k = part.trim();
+      if (k) keys.push(k);
+    }
+  }
+  return keys;
 }
 
 function extractSentences(body) {
@@ -103,7 +126,7 @@ function extractSentences(body) {
     .replace(/\r/g, '')
     .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => s.trim())
-    .filter((s) => s.length > 15 && !s.startsWith('#'));
+    .filter((s) => s.length > 15 && !s.startsWith('#') && !s.startsWith('\\begin') && !s.startsWith('\\end'));
 }
 
 function gradeFromScore(score) {
@@ -121,32 +144,32 @@ export function analyzeManuscript(rawText) {
   const sentences = extractSentences(body);
   const findings = [];
 
-  const addFinding = (ruleId, evidence, location) => {
+  const addFinding = (ruleId, evidence, location, snippet = '') => {
     findings.push({
       ...RULES[ruleId],
       evidence,
-      location
+      location,
+      snippet
     });
   };
 
   const citedKeys = new Set();
-  const citeRe = /\[(\d+|[A-Za-z][A-Za-z0-9_-]{1,30})\]/g;
   const claimNodes = [];
   const edges = [];
 
   sentences.forEach((sentence, idx) => {
     const sId = `S${idx + 1}`;
-    const citesInSentence = [...sentence.matchAll(citeRe)].map((m) => m[1]);
+    const citesInSentence = extractInlineCites(sentence);
     citesInSentence.forEach((k) => citedKeys.add(k));
 
     const placeholder = sentence.match(/\b(TBD|TODO|FIXME|\?\?|XX%|\[INSERT[^\]]*\])\b/i);
     if (placeholder) {
-      addFinding('VC007', `Unresolved marker "${placeholder[0]}" in: "${sentence.slice(0, 95)}..."`, `Sentence ${idx + 1}`);
+      addFinding('VC007', `Unresolved marker "${placeholder[0]}" in: "${sentence.slice(0, 95)}..."`, `Sentence ${idx + 1}`, placeholder[0]);
     }
 
     const overclaim = sentence.match(/\b(100%\s+(?:accurate|effective|guaranteed)|proves?\s+conclusively|first\s+ever|completely\s+eliminates|undisputed)\b/i);
     if (overclaim) {
-      addFinding('VC006', `Unhedged claim "${overclaim[0]}" in: "${sentence.slice(0, 95)}..."`, `Sentence ${idx + 1}`);
+      addFinding('VC006', `Unhedged claim "${overclaim[0]}" in: "${sentence.slice(0, 95)}..."`, `Sentence ${idx + 1}`, overclaim[0]);
     }
 
     const ratioMatch = sentence.match(/\b(\d+)\s+(?:of|out of)\s+(\d+)\s*\((\d+(?:\.\d+)?)%\)/i);
@@ -160,7 +183,8 @@ export function analyzeManuscript(rawText) {
           addFinding(
             'VC005',
             `Ratio ${num}/${den} equals ${expected.toFixed(1)}%, but text states ${statedPct}%`,
-            `Sentence ${idx + 1}`
+            `Sentence ${idx + 1}`,
+            ratioMatch[0]
           );
         }
       }
@@ -174,7 +198,8 @@ export function analyzeManuscript(rawText) {
           addFinding(
             'VC005',
             `Percentage breakdown (${pcts.join('% + ')}%) sums to ${total.toFixed(1)}% instead of 100%`,
-            `Sentence ${idx + 1}`
+            `Sentence ${idx + 1}`,
+            `${pcts[0]}%`
           );
         }
       }
@@ -187,7 +212,7 @@ export function analyzeManuscript(rawText) {
     const isSelfExperiment = /\b(our\s+(?:experiments?|evaluation|benchmark|study|results)|we\s+(?:measured|observed|found|evaluated))\b/i.test(sentence);
 
     if (hasQuantClaim && citesInSentence.length === 0 && !isSelfExperiment) {
-      addFinding('VC001', `Uncited quantitative claim: "${sentence.slice(0, 105)}..."`, `Sentence ${idx + 1}`);
+      addFinding('VC001', `Uncited quantitative claim: "${sentence.slice(0, 105)}..."`, `Sentence ${idx + 1}`, sentence.slice(0, 40));
       claimNodes.push({ id: sId, label: `Claim ${idx + 1}`, kind: 'claim', status: 'UNCITED' });
     } else if (citesInSentence.length > 0) {
       const allValid = citesInSentence.every((k) => refs.has(k));
@@ -200,7 +225,7 @@ export function analyzeManuscript(rawText) {
 
   for (const key of citedKeys) {
     if (!refs.has(key)) {
-      addFinding('VC002', `Inline citation [${key}] has no matching entry in References`, `Citation [${key}]`);
+      addFinding('VC002', `Inline citation [${key}] has no matching entry in References`, `Citation [${key}]`, `[${key}]`);
     }
   }
 
@@ -208,7 +233,7 @@ export function analyzeManuscript(rawText) {
   for (const [key, ref] of refs.entries()) {
     let refStatus = citedKeys.has(key) ? 'GROUNDED' : 'UNUSED';
     if (!citedKeys.has(key)) {
-      addFinding('VC003', `Reference [${key}] is listed in bibliography but never cited in text`, `Reference [${key}]`);
+      addFinding('VC003', `Reference [${key}] is listed in bibliography but never cited in text`, `Reference [${key}]`, `[${key}]`);
     }
 
     const suspiciousDoi = /10\.0000\/|10\.1234\/|example\.com|placeholder|et al\.,\s*202[89]|203\d/i.test(ref.raw);
@@ -218,7 +243,8 @@ export function analyzeManuscript(rawText) {
       addFinding(
         'VC004',
         `Reference [${key}] has ${suspiciousDoi ? 'placeholder/invalid DOI or future year' : 'missing publication year'}: "${ref.raw.slice(0, 85)}"`,
-        `Reference [${key}]`
+        `Reference [${key}]`,
+        `[${key}]`
       );
     }
 
@@ -235,10 +261,19 @@ export function analyzeManuscript(rawText) {
   const trustScore = Math.max(0, 100 - penalty);
   const grade = gradeFromScore(trustScore);
 
+  const pillars = {
+    grounding: Math.max(0, 100 - findings.filter((f) => f.id === 'VC001').length * 25),
+    citations: Math.max(0, 100 - findings.filter((f) => ['VC002', 'VC003', 'VC004'].includes(f.id)).length * 25),
+    arithmetic: Math.max(0, 100 - findings.filter((f) => f.id === 'VC005').length * 35),
+    rigor: Math.max(0, 100 - findings.filter((f) => ['VC006', 'VC007'].includes(f.id)).length * 30)
+  };
+
   return {
     trustScore,
     grade,
     findings,
+    pillars,
+    references: [...refs.values()],
     stats: {
       sentences: sentences.length,
       citationsUsed: citedKeys.size,
@@ -254,6 +289,89 @@ export function analyzeManuscript(rawText) {
       edges
     }
   };
+}
+
+export function autoFixManuscript(rawText) {
+  let fixed = String(rawText || '');
+  const edits = [];
+
+  // 1. Fix mismatched "A of B (X%)" ratios
+  fixed = fixed.replace(/\b(\d+)\s+(of|out of)\s+(\d+)\s*\((\d+(?:\.\d+)?)%\)/gi, (full, nStr, prep, dStr, pctStr) => {
+    const num = Number(nStr);
+    const den = Number(dStr);
+    const stated = Number(pctStr);
+    if (den > 0) {
+      const exact = ((num / den) * 100).toFixed(1);
+      if (Math.abs(Number(exact) - stated) > 0.6) {
+        edits.push(`Corrected ratio ${num}/${den}: ${stated}% -> ${exact}% (VC005).`);
+        return `${num} ${prep} ${den} (${exact}%)`;
+      }
+    }
+    return full;
+  });
+
+  // 2. Soften unhedged superlatives
+  const overclaimMap = [
+    [/\bproves?\s+conclusively\b/gi, 'indicates within our evaluation'],
+    [/\bcompletely\s+eliminates\b/gi, 'substantially reduces'],
+    [/\b100%\s+accurate\b/gi, 'high-accuracy'],
+    [/\b100%\s+effective\b/gi, 'highly effective'],
+    [/\bfirst\s+ever\b/gi, 'to our knowledge, one of the first']
+  ];
+  for (const [re, repl] of overclaimMap) {
+    if (re.test(fixed)) {
+      fixed = fixed.replace(re, repl);
+      edits.push(`Hedged absolute superlative -> "${repl}" (VC006).`);
+    }
+  }
+
+  // 3. Remove unused reference lines
+  const { body, refsText, header } = splitSections(fixed);
+  if (refsText) {
+    const cited = new Set();
+    for (const s of extractSentences(body)) {
+      extractInlineCites(s).forEach((k) => cited.add(k));
+    }
+    const keptLines = [];
+    let removedCount = 0;
+    for (const line of refsText.split(/\n/)) {
+      const trimmed = line.trim();
+      const m = trimmed.match(/^(?:\[(\d+|[A-Za-z][A-Za-z0-9_-]{1,30})\]|\\bibitem(?:\[[^\]]*\])?\{([^}]+)\})/);
+      if (m) {
+        const key = (m[1] || m[2]).trim();
+        if (!cited.has(key)) {
+          removedCount += 1;
+          edits.push(`Removed unused bibliography entry [${key}] (VC003).`);
+          continue;
+        }
+      }
+      keptLines.push(line);
+    }
+    if (removedCount > 0) {
+      fixed = body + header + keptLines.join('\n').replace(/^\n+/, '');
+    }
+  }
+
+  return { fixed, edits };
+}
+
+export function tokenOverlapSimilarity(a, b) {
+  const norm = (s) =>
+    new Set(
+      String(s || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+    );
+  const sa = norm(a);
+  const sb = norm(b);
+  if (sa.size === 0 || sb.size === 0) return 0;
+  let inter = 0;
+  for (const w of sa) {
+    if (sb.has(w)) inter += 1;
+  }
+  return inter / Math.min(sa.size, sb.size);
 }
 
 export function generateVerifiedBibtex(rawText) {

@@ -1,12 +1,16 @@
 import {
   analyzeManuscript,
+  autoFixManuscript,
   buildMarkdownAuditReport,
-  generateVerifiedBibtex
+  generateVerifiedBibtex,
+  tokenOverlapSimilarity
 } from './engine.mjs';
 import { PRESETS } from './presets.mjs';
 
 const inputEl = document.getElementById('manuscript-input');
+const editorPaneEl = document.getElementById('editor-pane');
 const editorMetaEl = document.getElementById('editor-meta');
+const autofixBannerEl = document.getElementById('autofix-banner');
 const presetButtonsEl = document.getElementById('preset-buttons');
 const scoreNumberEl = document.getElementById('score-number');
 const scoreGradeEl = document.getElementById('score-grade');
@@ -14,12 +18,14 @@ const gaugeArcEl = document.getElementById('gauge-arc');
 const scoreHeadlineEl = document.getElementById('score-headline');
 const scoreSubEl = document.getElementById('score-sub');
 const statChipsEl = document.getElementById('stat-chips');
+const pillarGridEl = document.getElementById('pillar-grid');
 const findingsListEl = document.getElementById('findings-list');
 const tabCountFindingsEl = document.getElementById('tab-count-findings');
 const graphContainerEl = document.getElementById('graph-container');
 const aiOutputEl = document.getElementById('ai-output');
 const geminiKeyEl = document.getElementById('gemini-key');
 const doiResultsEl = document.getElementById('doi-results');
+const fileUploadEl = document.getElementById('file-upload');
 
 let currentAnalysis = null;
 const CIRCUMFERENCE = 2 * Math.PI * 50;
@@ -98,7 +104,7 @@ function renderGraph(graph) {
     .join('');
 
   if (claims.length === 0 && refs.length === 0) {
-    graphContainerEl.innerHTML = '<p class="muted">Add inline citations like <code>[1]</code> and a <code>## References</code> section to visualize the claim-evidence graph.</p>';
+    graphContainerEl.innerHTML = '<p class="muted">Add inline citations like <code>[1]</code> or <code>\\cite{key}</code> and a References section to visualize the claim-evidence graph.</p>';
     return;
   }
 
@@ -110,6 +116,15 @@ function renderGraph(graph) {
       ${claimSvg}
       ${refSvg}
     </svg>`;
+}
+
+function jumpToSnippet(snippet) {
+  if (!snippet) return;
+  const idx = inputEl.value.indexOf(snippet);
+  if (idx >= 0) {
+    inputEl.focus();
+    inputEl.setSelectionRange(idx, idx + snippet.length);
+  }
 }
 
 function render() {
@@ -144,6 +159,23 @@ function render() {
     <span class="chip">Low: ${res.stats.low}</span>
   `;
 
+  const pillarNames = [
+    ['Grounding', res.pillars.grounding],
+    ['Citations', res.pillars.citations],
+    ['Arithmetic', res.pillars.arithmetic],
+    ['Rigor', res.pillars.rigor]
+  ];
+  pillarGridEl.innerHTML = pillarNames
+    .map(([label, val]) => {
+      const c = colorForScore(val);
+      return `
+        <div class="pillar-item">
+          <div class="pillar-row"><span>${label}</span><span>${val}%</span></div>
+          <div class="pillar-track"><div class="pillar-fill" style="width:${val}%;background:${c};"></div></div>
+        </div>`;
+    })
+    .join('');
+
   tabCountFindingsEl.textContent = String(res.findings.length);
 
   if (res.findings.length === 0) {
@@ -158,8 +190,8 @@ function render() {
   } else {
     findingsListEl.innerHTML = res.findings
       .map(
-        (f) => `
-      <div class="finding-card ${f.severity}">
+        (f, idx) => `
+      <div class="finding-card ${f.severity}" data-finding-idx="${idx}" title="Click to highlight in editor">
         <div class="finding-top">
           <span class="finding-title">${escapeHtml(f.id)} &middot; ${escapeHtml(f.title)}</span>
           <span class="sev-pill sev-${f.severity}">${escapeHtml(f.severity)} &middot; ${escapeHtml(f.location)}</span>
@@ -169,9 +201,33 @@ function render() {
       </div>`
       )
       .join('');
+
+    findingsListEl.querySelectorAll('.finding-card[data-finding-idx]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const f = res.findings[Number(card.dataset.findingIdx)];
+        if (f?.snippet) jumpToSnippet(f.snippet);
+      });
+    });
   }
 
   renderGraph(res.graph);
+}
+
+function applyAutoFix() {
+  const before = analyzeManuscript(inputEl.value);
+  const { fixed, edits } = autoFixManuscript(inputEl.value);
+  if (edits.length === 0) {
+    autofixBannerEl.hidden = false;
+    autofixBannerEl.innerHTML = '<strong>No automatic deterministic fixes needed.</strong> Remaining items (if any) require human-verified citations or data.';
+    return;
+  }
+  inputEl.value = fixed;
+  render();
+  const after = currentAnalysis;
+  autofixBannerEl.hidden = false;
+  autofixBannerEl.innerHTML = `
+    <strong>Auto-Fix applied ${edits.length} repair(s) &mdash; Trust Score ${before.trustScore} &rarr; ${after.trustScore} (Grade ${after.grade}):</strong>
+    <ul>${edits.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`;
 }
 
 function downloadFile(filename, content, mime) {
@@ -195,15 +251,14 @@ async function runAiReview() {
   const analysis = currentAnalysis || analyzeManuscript(manuscript);
 
   if (!apiKey) {
-    // Instant deterministic semantic rubric fallback (no key required)
     const lines = [
-      '=== Instant Peer-Review Rubric (Offline Mode — Add a Gemini API key above for live LLM rewrites) ===',
+      '=== Instant Peer-Review Rubric (Offline Mode — Add a Gemini key above for live LLM rewrites) ===',
       `Trust Score: ${analysis.trustScore}/100 (Grade ${analysis.grade})`,
       ''
     ];
     if (analysis.findings.length === 0) {
       lines.push('1. Overall Assessment: Ready for submission. All quantitative statements are either scoped to local experiments or anchored to listed references.');
-      lines.push('2. Recommended Next Step: Click "Verify DOIs Live (Crossref)" to confirm external registry resolution.');
+      lines.push('2. Recommended Next Step: Click "Verify Citations Live (Crossref)" to confirm external registry resolution.');
     } else {
       lines.push('Priority Revision Checklist:');
       analysis.findings.forEach((f, i) => {
@@ -247,68 +302,123 @@ async function runAiReview() {
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response text returned.';
     aiOutputEl.textContent = text;
   } catch (err) {
-    aiOutputEl.textContent = `Gemini API error: ${err.message}\n\nTip: Clear the key box and click "Run AI Peer Review" to use the instant offline rubric.`;
+    aiOutputEl.textContent = `Gemini error: ${err.message}\n\nTip: Clear the key box and click "Run AI Peer Review" to use the instant offline rubric.`;
   }
 }
 
-async function verifyDoisLive() {
-  // Switch to DOI tab
+async function verifyCitationsLive() {
   document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
   document.querySelector('[data-tab="doi-check"]').classList.add('active');
   document.getElementById('panel-doi-check').classList.add('active');
 
-  const text = inputEl.value;
-  const dois = [...new Set([...text.matchAll(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/g)].map((m) => m[1].replace(/[.,;]$/, '')))];
+  const analysis = currentAnalysis || analyzeManuscript(inputEl.value);
+  const refs = analysis.references || [];
 
-  if (dois.length === 0) {
-    doiResultsEl.innerHTML = '<p class="muted">No DOIs detected in the manuscript. Include DOIs like <code>doi:10.17487/RFC7515</code> to verify against Crossref.</p>';
+  if (refs.length === 0) {
+    doiResultsEl.innerHTML = '<p class="muted">No structured references detected. Add <code>[1] ...</code> or <code>\\bibitem{key} ...</code> under a References section.</p>';
     return;
   }
 
-  doiResultsEl.innerHTML = `<p class="muted">Querying Crossref API for ${dois.length} DOI(s)...</p>`;
+  doiResultsEl.innerHTML = `<p class="muted">Querying Crossref REST API for ${refs.length} reference(s)...</p>`;
   const cards = [];
 
-  for (const doi of dois) {
-    try {
-      const r = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
-      if (!r.ok) {
-        cards.push(`
-          <div class="finding-card CRITICAL">
-            <div class="finding-top">
-              <span class="finding-title">${escapeHtml(doi)}</span>
-              <span class="sev-pill sev-CRITICAL">NOT FOUND (${r.status})</span>
-            </div>
-            <p class="finding-fix">Crossref could not resolve this DOI. It may be fabricated, mistyped, or unregistered.</p>
-          </div>`);
-      } else {
-        const j = await r.json();
-        const title = j?.message?.title?.[0] || 'Untitled work';
-        const year = j?.message?.issued?.['date-parts']?.[0]?.[0] || 'n.d.';
-        const publisher = j?.message?.publisher || 'Unknown publisher';
-        cards.push(`
-          <div class="finding-card OK">
-            <div class="finding-top">
-              <span class="finding-title">${escapeHtml(doi)}</span>
-              <span class="sev-pill sev-OK">VERIFIED (${escapeHtml(year)})</span>
-            </div>
-            <div class="finding-evidence">${escapeHtml(title)}</div>
-            <p class="finding-fix">Publisher: ${escapeHtml(publisher)}</p>
-          </div>`);
+  for (const ref of refs) {
+    const doiMatch = ref.raw.match(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/);
+    if (doiMatch) {
+      const doi = doiMatch[1].replace(/[.,;]$/, '');
+      try {
+        const r = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`);
+        if (!r.ok) {
+          cards.push(`
+            <div class="finding-card CRITICAL">
+              <div class="finding-top">
+                <span class="finding-title">[${escapeHtml(ref.key)}] DOI: ${escapeHtml(doi)}</span>
+                <span class="sev-pill sev-CRITICAL">NOT FOUND (${r.status})</span>
+              </div>
+              <p class="finding-fix">Crossref could not resolve this DOI. It may be fabricated, mistyped, or unregistered.</p>
+            </div>`);
+        } else {
+          const j = await r.json();
+          const title = j?.message?.title?.[0] || 'Untitled work';
+          const year = j?.message?.issued?.['date-parts']?.[0]?.[0] || 'n.d.';
+          const publisher = j?.message?.publisher || 'Unknown publisher';
+          cards.push(`
+            <div class="finding-card OK">
+              <div class="finding-top">
+                <span class="finding-title">[${escapeHtml(ref.key)}] DOI Verified (${escapeHtml(year)})</span>
+                <span class="sev-pill sev-OK">VERIFIED</span>
+              </div>
+              <div class="finding-evidence">${escapeHtml(title)}</div>
+              <p class="finding-fix">DOI: ${escapeHtml(doi)} &middot; Publisher: ${escapeHtml(publisher)}</p>
+            </div>`);
+        }
+      } catch (err) {
+        cards.push(`<div class="finding-card HIGH"><div class="finding-top"><span class="finding-title">[${escapeHtml(ref.key)}]</span><span class="sev-pill sev-HIGH">NETWORK ERROR</span></div><p class="finding-fix">${escapeHtml(err.message)}</p></div>`);
       }
-    } catch (err) {
-      cards.push(`
-        <div class="finding-card HIGH">
-          <div class="finding-top">
-            <span class="finding-title">${escapeHtml(doi)}</span>
-            <span class="sev-pill sev-HIGH">NETWORK ERROR</span>
-          </div>
-          <p class="finding-fix">${escapeHtml(err.message)}</p>
-        </div>`);
+    } else {
+      // Bibliographic title/author lookup for references without DOIs
+      try {
+        const r = await fetch(`https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(ref.raw)}&rows=1`);
+        const j = await r.json();
+        const item = j?.message?.items?.[0];
+        if (!item) {
+          cards.push(`
+            <div class="finding-card CRITICAL">
+              <div class="finding-top">
+                <span class="finding-title">[${escapeHtml(ref.key)}] No Crossref Match</span>
+                <span class="sev-pill sev-CRITICAL">UNVERIFIED</span>
+              </div>
+              <p class="finding-fix">No matching publication returned by Crossref bibliographic search.</p>
+            </div>`);
+        } else {
+          const title = item.title?.[0] || 'Untitled';
+          const sim = tokenOverlapSimilarity(ref.raw, title);
+          const pct = Math.round(sim * 100);
+          const sev = sim >= 0.45 ? 'OK' : 'HIGH';
+          const badge = sim >= 0.45 ? `MATCH (${pct}% overlap)` : `LOW MATCH (${pct}% overlap)`;
+          const matchedDoi = item.DOI || 'N/A';
+          cards.push(`
+            <div class="finding-card ${sev}">
+              <div class="finding-top">
+                <span class="finding-title">[${escapeHtml(ref.key)}] Title Lookup</span>
+                <span class="sev-pill sev-${sev}">${escapeHtml(badge)}</span>
+              </div>
+              <div class="finding-evidence">Closest Crossref hit: ${escapeHtml(title)}</div>
+              <p class="finding-fix">${sim >= 0.45 ? `Suggested DOI: ${escapeHtml(matchedDoi)}` : 'Warning: Crossref top hit differs substantially from the cited text—verify this reference manually.'}</p>
+            </div>`);
+        }
+      } catch (err) {
+        cards.push(`<div class="finding-card HIGH"><div class="finding-top"><span class="finding-title">[${escapeHtml(ref.key)}]</span><span class="sev-pill sev-HIGH">NETWORK ERROR</span></div><p class="finding-fix">${escapeHtml(err.message)}</p></div>`);
+      }
     }
   }
   doiResultsEl.innerHTML = cards.join('');
 }
+
+// Drag-and-drop & file upload (.tex, .md, .txt, .bib)
+function loadUploadedFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    inputEl.value = String(reader.result || '');
+    autofixBannerEl.hidden = true;
+    render();
+  };
+  reader.readAsText(file);
+}
+
+fileUploadEl.addEventListener('change', (e) => loadUploadedFile(e.target.files?.[0]));
+editorPaneEl.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  editorPaneEl.classList.add('dragover');
+});
+editorPaneEl.addEventListener('dragleave', () => editorPaneEl.classList.remove('dragover'));
+editorPaneEl.addEventListener('drop', (e) => {
+  e.preventDefault();
+  editorPaneEl.classList.remove('dragover');
+  loadUploadedFile(e.dataTransfer?.files?.[0]);
+});
 
 // Wire preset buttons
 PRESETS.forEach((preset, idx) => {
@@ -320,6 +430,7 @@ PRESETS.forEach((preset, idx) => {
     document.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     inputEl.value = preset.content;
+    autofixBannerEl.hidden = true;
     render();
   });
   presetButtonsEl.appendChild(btn);
@@ -335,11 +446,16 @@ document.querySelectorAll('.tab').forEach((tab) => {
   });
 });
 
-inputEl.addEventListener('input', render);
-document.getElementById('btn-clear').addEventListener('click', () => {
-  inputEl.value = '';
+inputEl.addEventListener('input', () => {
+  autofixBannerEl.hidden = true;
   render();
 });
+document.getElementById('btn-clear').addEventListener('click', () => {
+  inputEl.value = '';
+  autofixBannerEl.hidden = true;
+  render();
+});
+document.getElementById('btn-autofix').addEventListener('click', applyAutoFix);
 document.getElementById('btn-export-bib').addEventListener('click', () => {
   downloadFile('vericite_references.bib', generateVerifiedBibtex(inputEl.value), 'text/plain;charset=utf-8');
 });
@@ -348,8 +464,7 @@ document.getElementById('btn-export-md').addEventListener('click', () => {
   downloadFile('vericite_audit_report.md', md, 'text/markdown;charset=utf-8');
 });
 document.getElementById('btn-run-ai').addEventListener('click', runAiReview);
-document.getElementById('btn-verify-dois').addEventListener('click', verifyDoisLive);
+document.getElementById('btn-verify-dois').addEventListener('click', verifyCitationsLive);
 
-// Load initial preset
 inputEl.value = PRESETS[0].content;
 render();

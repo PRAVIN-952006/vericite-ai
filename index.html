@@ -12,13 +12,16 @@
       <div class="logo-mark">VC</div>
       <div>
         <h1>VeriCite AI</h1>
-        <p class="tagline">Real-Time Claim Grounding, Citation Integrity &amp; Numerical Audit Studio</p>
+        <p class="tagline">Real-Time Claim Grounding, LaTeX/Markdown Citation Audit &amp; Live Crossref Verification</p>
       </div>
     </div>
     <div class="top-actions">
+      <label class="btn btn-secondary upload-label" for="file-upload">Upload .tex / .md</label>
+      <input id="file-upload" type="file" accept=".tex,.md,.txt,.bib" hidden>
+      <button id="btn-autofix" class="btn btn-accent" type="button">1-Click Auto-Fix</button>
       <button id="btn-export-bib" class="btn btn-secondary" type="button">Export BibTeX</button>
       <button id="btn-export-md" class="btn btn-secondary" type="button">Export Report (.md)</button>
-      <button id="btn-verify-dois" class="btn btn-primary" type="button">Verify DOIs Live (Crossref)</button>
+      <button id="btn-verify-dois" class="btn btn-primary" type="button">Verify Citations Live (Crossref)</button>
     </div>
   </header>
 
@@ -28,14 +31,15 @@
   </section>
 
   <main class="workspace">
-    <section class="pane editor-pane">
+    <section id="editor-pane" class="pane editor-pane">
       <div class="pane-header">
-        <h2>Manuscript &amp; References</h2>
+        <h2>Manuscript &amp; References <span class="sub-hint">(Drag &amp; drop .tex / .md file here)</span></h2>
         <span id="editor-meta" class="meta-pill">0 sentences &middot; 0 refs</span>
       </div>
-      <textarea id="manuscript-input" spellcheck="false" placeholder="Paste your research abstract, literature review, or Markdown/LaTeX draft with a ## References section..."></textarea>
+      <textarea id="manuscript-input" spellcheck="false" placeholder="Paste your research abstract, LaTeX (\cite{key}, \bibitem{key}), or Markdown draft with a ## References section..."></textarea>
+      <div id="autofix-banner" class="autofix-banner" hidden></div>
       <div class="editor-footer">
-        <span class="hint">Deterministic engine runs locally in &lt;1 ms on every edit.</span>
+        <span class="hint">Deterministic engine runs locally in &lt;1 ms &middot; Zero-backend privacy</span>
         <button id="btn-clear" class="btn btn-ghost" type="button">Clear</button>
       </div>
     </section>
@@ -56,6 +60,7 @@
           <h2 id="score-headline">Camera-Ready Integrity</h2>
           <p id="score-sub" class="muted">Every quantitative claim is grounded and all citations reconcile.</p>
           <div class="stat-chips" id="stat-chips"></div>
+          <div class="pillar-grid" id="pillar-grid"></div>
         </div>
       </div>
 
@@ -63,7 +68,7 @@
         <button class="tab active" data-tab="findings" type="button">Findings (<span id="tab-count-findings">0</span>)</button>
         <button class="tab" data-tab="graph" type="button">Claim-Citation Graph</button>
         <button class="tab" data-tab="ai-review" type="button">AI Peer Reviewer</button>
-        <button class="tab" data-tab="doi-check" type="button">Live DOI Verifier</button>
+        <button class="tab" data-tab="doi-check" type="button">Live Crossref Verifier</button>
       </div>
 
       <div id="panel-findings" class="tab-panel active">
@@ -89,9 +94,9 @@
       </div>
 
       <div id="panel-doi-check" class="tab-panel">
-        <p class="panel-intro">Queries the public Crossref REST API (<code>api.crossref.org</code>) to verify that every DOI in your References section resolves to a real published work.</p>
+        <p class="panel-intro">Queries the public Crossref REST API (<code>api.crossref.org</code>) to verify DOIs <em>and</em> bibliography titles without DOIs, flagging low-similarity or unresolvable citations.</p>
         <div id="doi-results" class="findings-list">
-          <p class="muted">Click <strong>Verify DOIs Live (Crossref)</strong> in the top bar to validate DOIs in your bibliography.</p>
+          <p class="muted">Click <strong>Verify Citations Live (Crossref)</strong> in the top bar to audit every reference against Crossref.</p>
         </div>
       </div>
     </section>
