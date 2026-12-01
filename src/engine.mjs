@@ -1,4 +1,4 @@
-// VeriCite AI — Deterministic Claim Grounding, Citation Integrity, Auto-Fix & Similarity Engine
+// VeriCite AI — Deterministic Claim Grounding, Citation Integrity, Auto-Fix & Semantic Alignment Engine
 // Zero-dependency ES module usable in both browser and Node.js.
 
 export const RULES = {
@@ -156,11 +156,15 @@ export function analyzeManuscript(rawText) {
   const citedKeys = new Set();
   const claimNodes = [];
   const edges = [];
+  const citedClaims = [];
 
   sentences.forEach((sentence, idx) => {
     const sId = `S${idx + 1}`;
     const citesInSentence = extractInlineCites(sentence);
     citesInSentence.forEach((k) => citedKeys.add(k));
+    if (citesInSentence.length > 0) {
+      citedClaims.push({ id: sId, index: idx + 1, sentence, citeKeys: citesInSentence });
+    }
 
     const placeholder = sentence.match(/\b(TBD|TODO|FIXME|\?\?|XX%|\[INSERT[^\]]*\])\b/i);
     if (placeholder) {
@@ -212,7 +216,7 @@ export function analyzeManuscript(rawText) {
     const isSelfExperiment = /\b(our\s+(?:experiments?|evaluation|benchmark|study|results)|we\s+(?:measured|observed|found|evaluated))\b/i.test(sentence);
 
     if (hasQuantClaim && citesInSentence.length === 0 && !isSelfExperiment) {
-      addFinding('VC001', `Uncited quantitative claim: "${sentence.slice(0, 105)}..."`, `Sentence ${idx + 1}`, sentence.slice(0, 40));
+      addFinding('VC001', `Uncited quantitative claim: "${sentence.slice(0, 105)}..."`, `Sentence ${idx + 1}`, sentence.slice(0, 48));
       claimNodes.push({ id: sId, label: `Claim ${idx + 1}`, kind: 'claim', status: 'UNCITED' });
     } else if (citesInSentence.length > 0) {
       const allValid = citesInSentence.every((k) => refs.has(k));
@@ -225,15 +229,18 @@ export function analyzeManuscript(rawText) {
 
   for (const key of citedKeys) {
     if (!refs.has(key)) {
-      addFinding('VC002', `Inline citation [${key}] has no matching entry in References`, `Citation [${key}]`, `[${key}]`);
+      const latexNeedle = `\\cite{${key}}`;
+      const snip = input.includes(latexNeedle) ? latexNeedle : `[${key}]`;
+      addFinding('VC002', `Inline citation [${key}] has no matching entry in References`, `Citation [${key}]`, snip);
     }
   }
 
   const refNodes = [];
   for (const [key, ref] of refs.entries()) {
     let refStatus = citedKeys.has(key) ? 'GROUNDED' : 'UNUSED';
+    const refSnip = ref.format === 'latex' ? `\\bibitem{${key}}` : `[${key}]`;
     if (!citedKeys.has(key)) {
-      addFinding('VC003', `Reference [${key}] is listed in bibliography but never cited in text`, `Reference [${key}]`, `[${key}]`);
+      addFinding('VC003', `Reference [${key}] is listed in bibliography but never cited in text`, `Reference [${key}]`, refSnip);
     }
 
     const suspiciousDoi = /10\.0000\/|10\.1234\/|example\.com|placeholder|et al\.,\s*202[89]|203\d/i.test(ref.raw);
@@ -244,7 +251,7 @@ export function analyzeManuscript(rawText) {
         'VC004',
         `Reference [${key}] has ${suspiciousDoi ? 'placeholder/invalid DOI or future year' : 'missing publication year'}: "${ref.raw.slice(0, 85)}"`,
         `Reference [${key}]`,
-        `[${key}]`
+        ref.raw.slice(0, 40)
       );
     }
 
@@ -273,6 +280,7 @@ export function analyzeManuscript(rawText) {
     grade,
     findings,
     pillars,
+    citedClaims,
     references: [...refs.values()],
     stats: {
       sentences: sentences.length,
@@ -295,7 +303,6 @@ export function autoFixManuscript(rawText) {
   let fixed = String(rawText || '');
   const edits = [];
 
-  // 1. Fix mismatched "A of B (X%)" ratios
   fixed = fixed.replace(/\b(\d+)\s+(of|out of)\s+(\d+)\s*\((\d+(?:\.\d+)?)%\)/gi, (full, nStr, prep, dStr, pctStr) => {
     const num = Number(nStr);
     const den = Number(dStr);
@@ -310,7 +317,6 @@ export function autoFixManuscript(rawText) {
     return full;
   });
 
-  // 2. Soften unhedged superlatives
   const overclaimMap = [
     [/\bproves?\s+conclusively\b/gi, 'indicates within our evaluation'],
     [/\bcompletely\s+eliminates\b/gi, 'substantially reduces'],
@@ -325,7 +331,6 @@ export function autoFixManuscript(rawText) {
     }
   }
 
-  // 3. Remove unused reference lines
   const { body, refsText, header } = splitSections(fixed);
   if (refsText) {
     const cited = new Set();
@@ -353,6 +358,63 @@ export function autoFixManuscript(rawText) {
   }
 
   return { fixed, edits };
+}
+
+export function computeLineDiff(beforeText, afterText) {
+  const a = String(beforeText || '').split('\n');
+  const b = String(afterText || '').split('\n');
+  const diff = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      i += 1;
+      j += 1;
+    } else if (i < a.length && !b.slice(j, j + 4).includes(a[i])) {
+      diff.push({ type: 'del', line: i + 1, text: a[i] });
+      i += 1;
+    } else if (j < b.length) {
+      diff.push({ type: 'add', line: j + 1, text: b[j] });
+      j += 1;
+    }
+  }
+  return diff;
+}
+
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'across', 'using',
+  'based', 'over', 'study', 'paper', 'results', 'show', 'demonstrated', 'previous',
+  'evaluations', 'strong', 'further', 'while', 'model', 'models', 'system', 'systems'
+]);
+
+function domainTokens(text) {
+  return new Set(
+    String(text || '')
+      .replace(/<[^>]+>/g, ' ')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !STOPWORDS.has(w))
+  );
+}
+
+export function evaluateClaimSupport(claimSentence, paperTitle, paperAbstract = '') {
+  const claimTok = domainTokens(claimSentence);
+  const srcTok = domainTokens(`${paperTitle || ''} ${paperAbstract || ''}`);
+  if (claimTok.size === 0 || srcTok.size === 0) {
+    return { status: 'UNSCORED', overlapCount: 0, sharedTerms: [] };
+  }
+  const shared = [];
+  for (const w of claimTok) {
+    if (srcTok.has(w)) shared.push(w);
+  }
+  if (shared.length >= 2) {
+    return { status: 'ALIGNED', overlapCount: shared.length, sharedTerms: shared.slice(0, 6) };
+  }
+  if (shared.length === 1) {
+    return { status: 'PARTIAL', overlapCount: 1, sharedTerms: shared };
+  }
+  return { status: 'MISATTRIBUTED', overlapCount: 0, sharedTerms: [] };
 }
 
 export function tokenOverlapSimilarity(a, b) {

@@ -155,7 +155,36 @@ body {
   border-radius: 999px;
 }
 
-#manuscript-input {
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.view-toggle {
+  display: inline-flex;
+  background: #0d1326;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+}
+.toggle-btn {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.toggle-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+#manuscript-input,
+.annotated-view {
   flex: 1;
   min-height: 460px;
   background: #0d1326;
@@ -165,8 +194,33 @@ body {
   font-family: var(--mono);
   font-size: 0.85rem;
   line-height: 1.6;
+}
+#manuscript-input {
   resize: vertical;
   outline: none;
+}
+.annotated-view {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  max-height: 540px;
+}
+
+.hl-mark {
+  border-radius: 4px;
+  padding: 1px 3px;
+  cursor: pointer;
+  color: inherit;
+  transition: filter 0.12s ease;
+}
+.hl-mark:hover { filter: brightness(1.25); }
+.hl-CRITICAL { background: rgba(244, 63, 94, 0.25); border-bottom: 2px solid var(--red); }
+.hl-HIGH { background: rgba(245, 158, 11, 0.22); border-bottom: 2px solid var(--amber); }
+.hl-MEDIUM { background: rgba(56, 189, 248, 0.2); border-bottom: 2px solid #38bdf8; }
+.hl-LOW { background: rgba(154, 167, 207, 0.2); border-bottom: 2px dashed var(--muted); }
+
+.finding-card.pulse {
+  box-shadow: 0 0 0 2px var(--accent-2);
 }
 
 .autofix-banner {
@@ -176,8 +230,36 @@ body {
   font-size: 0.8rem;
   color: #a7f3d0;
   line-height: 1.45;
+  max-height: 220px;
+  overflow-y: auto;
 }
-.autofix-banner ul { margin: 4px 0 0; padding-left: 18px; }
+.autofix-banner ul { margin: 4px 0 8px; padding-left: 18px; }
+.diff-box {
+  background: #0b1020;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-x: auto;
+}
+.diff-line {
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-line.del { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
+.diff-line.add { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+
+.alignment-header {
+  margin: 14px 0 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--accent-2);
+  letter-spacing: 0.02em;
+}
 
 .editor-footer {
   display: flex;

@@ -4,6 +4,8 @@ import {
   analyzeManuscript,
   autoFixManuscript,
   buildMarkdownAuditReport,
+  computeLineDiff,
+  evaluateClaimSupport,
   generateVerifiedBibtex,
   tokenOverlapSimilarity
 } from '../src/engine.mjs';
@@ -14,6 +16,7 @@ test('AI-drafted manuscript triggers all core integrity rules (VC001-VC007)', ()
   const res = analyzeManuscript(flawed.content);
   assert.equal(res.grade, 'F');
   assert.ok(res.trustScore < 45);
+  assert.ok(res.citedClaims.length >= 1);
 
   const ids = new Set(res.findings.map((f) => f.id));
   for (const expected of ['VC001', 'VC002', 'VC003', 'VC004', 'VC005', 'VC006', 'VC007']) {
@@ -25,12 +28,12 @@ test('LaTeX \\cite and \\bibitem parser detects orphaned keys and ratio errors',
   const tex = PRESETS.find((p) => p.id === 'latex-manuscript');
   const res = analyzeManuscript(tex.content);
   const ids = new Set(res.findings.map((f) => f.id));
-  assert.ok(ids.has('VC002')); // unknown2025
-  assert.ok(ids.has('VC003')); // unused2020
-  assert.ok(ids.has('VC005')); // 14 of 20 (60%)
+  assert.ok(ids.has('VC002'));
+  assert.ok(ids.has('VC003'));
+  assert.ok(ids.has('VC005'));
 });
 
-test('Auto-Fix repairs mismatched ratios, superlatives, and unused references', () => {
+test('Auto-Fix repairs mismatched ratios, superlatives, and unused references + produces line diff', () => {
   const flawed = PRESETS.find((p) => p.id === 'llm-draft-flaws');
   const beforeFlawed = analyzeManuscript(flawed.content);
   const { fixed: fixedFlawed, edits } = autoFixManuscript(flawed.content);
@@ -39,11 +42,31 @@ test('Auto-Fix repairs mismatched ratios, superlatives, and unused references', 
   const afterFlawed = analyzeManuscript(fixedFlawed);
   assert.ok(afterFlawed.findings.length < beforeFlawed.findings.length);
 
+  const diff = computeLineDiff(flawed.content, fixedFlawed);
+  assert.ok(diff.some((d) => d.type === 'del'));
+  assert.ok(diff.some((d) => d.type === 'add'));
+
   const tex = PRESETS.find((p) => p.id === 'latex-manuscript');
   const beforeTex = analyzeManuscript(tex.content);
   const { fixed: fixedTex } = autoFixManuscript(tex.content);
   const afterTex = analyzeManuscript(fixedTex);
   assert.ok(afterTex.trustScore > beforeTex.trustScore);
+});
+
+test('Claim-vs-Abstract alignment detects misattributed vs aligned citations', () => {
+  const misattributed = evaluateClaimSupport(
+    'Previous clinical evaluations demonstrated strong generalization on structured hospital radiology cohorts [1].',
+    'Attention Is All You Need',
+    'We propose a new simple network architecture, the Transformer, based solely on attention mechanisms for machine translation.'
+  );
+  assert.equal(misattributed.status, 'MISATTRIBUTED');
+
+  const aligned = evaluateClaimSupport(
+    'Transformer attention mechanisms improved sequence transduction and machine translation quality [1].',
+    'Attention Is All You Need',
+    'We propose a new simple network architecture, the Transformer, based solely on attention mechanisms for machine translation.'
+  );
+  assert.equal(aligned.status, 'ALIGNED');
 });
 
 test('Token similarity scores matching vs unrelated titles cleanly', () => {

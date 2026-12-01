@@ -2,12 +2,17 @@ import {
   analyzeManuscript,
   autoFixManuscript,
   buildMarkdownAuditReport,
+  computeLineDiff,
+  evaluateClaimSupport,
   generateVerifiedBibtex,
   tokenOverlapSimilarity
 } from './engine.mjs';
 import { PRESETS } from './presets.mjs';
 
 const inputEl = document.getElementById('manuscript-input');
+const annotatedViewEl = document.getElementById('annotated-view');
+const btnModeEditEl = document.getElementById('btn-mode-edit');
+const btnModeAnnotatedEl = document.getElementById('btn-mode-annotated');
 const editorPaneEl = document.getElementById('editor-pane');
 const editorMetaEl = document.getElementById('editor-meta');
 const autofixBannerEl = document.getElementById('autofix-banner');
@@ -28,6 +33,7 @@ const doiResultsEl = document.getElementById('doi-results');
 const fileUploadEl = document.getElementById('file-upload');
 
 let currentAnalysis = null;
+let editorMode = 'edit';
 const CIRCUMFERENCE = 2 * Math.PI * 50;
 
 function escapeHtml(str) {
@@ -42,6 +48,73 @@ function colorForScore(score) {
   if (score >= 85) return '#10b981';
   if (score >= 60) return '#f59e0b';
   return '#f43f5e';
+}
+
+function setEditorMode(mode) {
+  editorMode = mode;
+  const isAnnotated = mode === 'annotated';
+  btnModeEditEl.classList.toggle('active', !isAnnotated);
+  btnModeAnnotatedEl.classList.toggle('active', isAnnotated);
+  inputEl.hidden = isAnnotated;
+  annotatedViewEl.hidden = !isAnnotated;
+  if (isAnnotated && currentAnalysis) {
+    renderAnnotatedView(inputEl.value, currentAnalysis.findings);
+  }
+}
+
+function renderAnnotatedView(text, findings) {
+  if (!text) {
+    annotatedViewEl.innerHTML = '<span class="muted">Paste or load a manuscript to inspect inline audit highlights.</span>';
+    return;
+  }
+  const ranges = [];
+  findings.forEach((f, idx) => {
+    if (!f.snippet) return;
+    const start = text.indexOf(f.snippet);
+    if (start >= 0) {
+      ranges.push({ start, end: start + f.snippet.length, finding: f, idx });
+    }
+  });
+  ranges.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+
+  const nonOverlapping = [];
+  let cursor = 0;
+  for (const r of ranges) {
+    if (r.start >= cursor) {
+      nonOverlapping.push(r);
+      cursor = r.end;
+    }
+  }
+
+  let html = '';
+  let pos = 0;
+  for (const r of nonOverlapping) {
+    if (r.start > pos) {
+      html += escapeHtml(text.slice(pos, r.start));
+    }
+    const label = `${r.finding.id} (${r.finding.severity}): ${r.finding.title}`;
+    html += `<mark class="hl-mark hl-${escapeHtml(r.finding.severity)}" data-finding-idx="${r.idx}" title="${escapeHtml(label)}">${escapeHtml(text.slice(r.start, r.end))}</mark>`;
+    pos = r.end;
+  }
+  if (pos < text.length) {
+    html += escapeHtml(text.slice(pos));
+  }
+  annotatedViewEl.innerHTML = html;
+
+  annotatedViewEl.querySelectorAll('.hl-mark[data-finding-idx]').forEach((mark) => {
+    mark.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      document.querySelector('[data-tab="findings"]').classList.add('active');
+      document.getElementById('panel-findings').classList.add('active');
+      const card = findingsListEl.querySelector(`.finding-card[data-finding-idx="${mark.dataset.findingIdx}"]`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('pulse');
+        setTimeout(() => card.classList.remove('pulse'), 1100);
+      }
+    });
+  });
 }
 
 function renderGraph(graph) {
@@ -118,8 +191,16 @@ function renderGraph(graph) {
     </svg>`;
 }
 
-function jumpToSnippet(snippet) {
+function jumpToSnippet(snippet, findingIdx) {
   if (!snippet) return;
+  if (editorMode === 'annotated') {
+    const mark = annotatedViewEl.querySelector(`.hl-mark[data-finding-idx="${findingIdx}"]`);
+    if (mark) {
+      mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+  }
+  setEditorMode('edit');
   const idx = inputEl.value.indexOf(snippet);
   if (idx >= 0) {
     inputEl.focus();
@@ -204,30 +285,42 @@ function render() {
 
     findingsListEl.querySelectorAll('.finding-card[data-finding-idx]').forEach((card) => {
       card.addEventListener('click', () => {
-        const f = res.findings[Number(card.dataset.findingIdx)];
-        if (f?.snippet) jumpToSnippet(f.snippet);
+        const idx = Number(card.dataset.findingIdx);
+        const f = res.findings[idx];
+        if (f?.snippet) jumpToSnippet(f.snippet, idx);
       });
     });
   }
 
+  if (editorMode === 'annotated') {
+    renderAnnotatedView(text, res.findings);
+  }
   renderGraph(res.graph);
 }
 
 function applyAutoFix() {
-  const before = analyzeManuscript(inputEl.value);
-  const { fixed, edits } = autoFixManuscript(inputEl.value);
+  const beforeText = inputEl.value;
+  const before = analyzeManuscript(beforeText);
+  const { fixed, edits } = autoFixManuscript(beforeText);
   if (edits.length === 0) {
     autofixBannerEl.hidden = false;
     autofixBannerEl.innerHTML = '<strong>No automatic deterministic fixes needed.</strong> Remaining items (if any) require human-verified citations or data.';
     return;
   }
+  const diff = computeLineDiff(beforeText, fixed);
   inputEl.value = fixed;
   render();
   const after = currentAnalysis;
+  const diffHtml = diff.length
+    ? `<div class="diff-box">${diff
+        .map((d) => `<div class="diff-line ${d.type}">${d.type === 'del' ? '- ' : '+ '}L${d.line}: ${escapeHtml(d.text)}</div>`)
+        .join('')}</div>`
+    : '';
   autofixBannerEl.hidden = false;
   autofixBannerEl.innerHTML = `
     <strong>Auto-Fix applied ${edits.length} repair(s) &mdash; Trust Score ${before.trustScore} &rarr; ${after.trustScore} (Grade ${after.grade}):</strong>
-    <ul>${edits.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`;
+    <ul>${edits.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>
+    ${diffHtml}`;
 }
 
 function downloadFile(filename, content, mime) {
@@ -241,7 +334,7 @@ function downloadFile(filename, content, mime) {
 }
 
 async function runAiReview() {
-  const apiKey = geminiKeyEl.value.trim();
+  const accessKey = geminiKeyEl.value.trim();
   const manuscript = inputEl.value.trim();
   if (!manuscript) {
     aiOutputEl.textContent = 'Paste a manuscript first to run AI Peer Review.';
@@ -250,7 +343,7 @@ async function runAiReview() {
 
   const analysis = currentAnalysis || analyzeManuscript(manuscript);
 
-  if (!apiKey) {
+  if (!accessKey) {
     const lines = [
       '=== Instant Peer-Review Rubric (Offline Mode — Add a Gemini key above for live LLM rewrites) ===',
       `Trust Score: ${analysis.trustScore}/100 (Grade ${analysis.grade})`,
@@ -286,7 +379,7 @@ async function runAiReview() {
     ].join('\n');
 
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(accessKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -320,8 +413,9 @@ async function verifyCitationsLive() {
     return;
   }
 
-  doiResultsEl.innerHTML = `<p class="muted">Querying Crossref REST API for ${refs.length} reference(s)...</p>`;
+  doiResultsEl.innerHTML = `<p class="muted">Querying Crossref REST API for ${refs.length} reference(s) and running Claim-vs-Abstract alignment...</p>`;
   const cards = [];
+  const resolvedByKey = new Map();
 
   for (const ref of refs) {
     const doiMatch = ref.raw.match(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/);
@@ -341,8 +435,10 @@ async function verifyCitationsLive() {
         } else {
           const j = await r.json();
           const title = j?.message?.title?.[0] || 'Untitled work';
+          const abstract = (j?.message?.abstract || '').replace(/<[^>]+>/g, ' ');
           const year = j?.message?.issued?.['date-parts']?.[0]?.[0] || 'n.d.';
           const publisher = j?.message?.publisher || 'Unknown publisher';
+          resolvedByKey.set(ref.key, { title, abstract });
           cards.push(`
             <div class="finding-card OK">
               <div class="finding-top">
@@ -357,7 +453,6 @@ async function verifyCitationsLive() {
         cards.push(`<div class="finding-card HIGH"><div class="finding-top"><span class="finding-title">[${escapeHtml(ref.key)}]</span><span class="sev-pill sev-HIGH">NETWORK ERROR</span></div><p class="finding-fix">${escapeHtml(err.message)}</p></div>`);
       }
     } else {
-      // Bibliographic title/author lookup for references without DOIs
       try {
         const r = await fetch(`https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(ref.raw)}&rows=1`);
         const j = await r.json();
@@ -373,11 +468,15 @@ async function verifyCitationsLive() {
             </div>`);
         } else {
           const title = item.title?.[0] || 'Untitled';
+          const abstract = (item.abstract || '').replace(/<[^>]+>/g, ' ');
           const sim = tokenOverlapSimilarity(ref.raw, title);
           const pct = Math.round(sim * 100);
           const sev = sim >= 0.45 ? 'OK' : 'HIGH';
           const badge = sim >= 0.45 ? `MATCH (${pct}% overlap)` : `LOW MATCH (${pct}% overlap)`;
           const matchedDoi = item.DOI || 'N/A';
+          if (sim >= 0.45) {
+            resolvedByKey.set(ref.key, { title, abstract });
+          }
           cards.push(`
             <div class="finding-card ${sev}">
               <div class="finding-top">
@@ -393,7 +492,36 @@ async function verifyCitationsLive() {
       }
     }
   }
-  doiResultsEl.innerHTML = cards.join('');
+
+  // Claim-vs-Source Semantic Alignment Check
+  const alignmentCards = [];
+  for (const claim of analysis.citedClaims || []) {
+    for (const k of claim.citeKeys) {
+      const meta = resolvedByKey.get(k);
+      if (!meta) continue;
+      const align = evaluateClaimSupport(claim.sentence, meta.title, meta.abstract);
+      if (align.status === 'UNSCORED') continue;
+      const sev = align.status === 'ALIGNED' ? 'OK' : align.status === 'PARTIAL' ? 'MEDIUM' : 'CRITICAL';
+      const detail =
+        align.status === 'MISATTRIBUTED'
+          ? '0 shared domain terms between claim and cited paper title/abstract — possible misattribution or hallucinated citation.'
+          : `Shared domain terms (${align.overlapCount}): ${align.sharedTerms.join(', ')}`;
+      alignmentCards.push(`
+        <div class="finding-card ${sev}">
+          <div class="finding-top">
+            <span class="finding-title">Sentence ${claim.index} &rarr; [${escapeHtml(k)}]</span>
+            <span class="sev-pill sev-${sev}">${escapeHtml(align.status)}</span>
+          </div>
+          <div class="finding-evidence">Claim: &ldquo;${escapeHtml(claim.sentence.slice(0, 120))}${claim.sentence.length > 120 ? '...' : ''}&rdquo;<br>Source: ${escapeHtml(meta.title)}</div>
+          <p class="finding-fix">${escapeHtml(detail)}</p>
+        </div>`);
+    }
+  }
+
+  const alignSection = alignmentCards.length
+    ? `<div class="alignment-header">Claim-vs-Source Semantic Alignment</div>${alignmentCards.join('')}`
+    : '';
+  doiResultsEl.innerHTML = cards.join('') + alignSection;
 }
 
 // Drag-and-drop & file upload (.tex, .md, .txt, .bib)
@@ -419,6 +547,10 @@ editorPaneEl.addEventListener('drop', (e) => {
   editorPaneEl.classList.remove('dragover');
   loadUploadedFile(e.dataTransfer?.files?.[0]);
 });
+
+// Wire editor mode toggles
+btnModeEditEl.addEventListener('click', () => setEditorMode('edit'));
+btnModeAnnotatedEl.addEventListener('click', () => setEditorMode('annotated'));
 
 // Wire preset buttons
 PRESETS.forEach((preset, idx) => {

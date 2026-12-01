@@ -34,9 +34,16 @@
     <section id="editor-pane" class="pane editor-pane">
       <div class="pane-header">
         <h2>Manuscript &amp; References <span class="sub-hint">(Drag &amp; drop .tex / .md file here)</span></h2>
-        <span id="editor-meta" class="meta-pill">0 sentences &middot; 0 refs</span>
+        <div class="header-controls">
+          <div class="view-toggle" role="group" aria-label="Editor view mode">
+            <button id="btn-mode-edit" class="toggle-btn active" type="button">Edit</button>
+            <button id="btn-mode-annotated" class="toggle-btn" type="button">Annotated Highlights</button>
+          </div>
+          <span id="editor-meta" class="meta-pill">0 sentences &middot; 0 refs</span>
+        </div>
       </div>
       <textarea id="manuscript-input" spellcheck="false" placeholder="Paste your research abstract, LaTeX (\cite{key}, \bibitem{key}), or Markdown draft with a ## References section..."></textarea>
+      <div id="annotated-view" class="annotated-view" hidden></div>
       <div id="autofix-banner" class="autofix-banner" hidden></div>
       <div class="editor-footer">
         <span class="hint">Deterministic engine runs locally in &lt;1 ms &middot; Zero-backend privacy</span>
