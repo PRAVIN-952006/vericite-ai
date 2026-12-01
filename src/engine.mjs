@@ -89,7 +89,24 @@ export function splitSections(text) {
 }
 
 function normalizeAuthorYearKey(surname, year) {
-  return `${String(surname || '').toLowerCase().replace(/[^a-z]/g, '')}:${String(year || '')}`;
+  return `${String(surname || '').toLowerCase().replace(/[^a-z]/g, '')}:${String(year || '').toLowerCase()}`;
+}
+
+const NON_AUTHOR_TOKENS = new Set([
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr',
+  'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'spring', 'summer',
+  'fall', 'autumn', 'winter', 'iso', 'rfc', 'ieee', 'acm', 'neurips', 'icml',
+  'iclr', 'cvpr', 'acl', 'emnlp', 'usenix', 'ccs', 'imagenet', 'coco', 'mnist',
+  'cifar', 'table', 'figure', 'section', 'version', 'release', 'benchmark',
+  'dataset', 'corpus', 'protocol', 'standard', 'workshop', 'conference'
+]);
+
+function isNonAuthorToken(token) {
+  const s = String(token || '').trim();
+  if (!s) return true;
+  if (/^[A-Z]{2,}$/.test(s)) return true;
+  return NON_AUTHOR_TOKENS.has(s.toLowerCase());
 }
 
 export function parseBibtexEntries(text) {
@@ -171,8 +188,8 @@ export function parseReferences(refsText, baseOffset = 0) {
       continue;
     }
 
-    // APA / Harvard author-year reference line: "Kaplan, J., ... (2020)." or "Kaplan et al., 2020."
-    const apaMatch = line.match(/^([A-Z][A-Za-z'-]{1,28})(?:,|\s+et\s+al\.|\s+&|\s+and)[\s\S]*?\(?((?:19|20)\d{2})[a-z]?\)?/);
+    // APA / Harvard author-year reference line: "Kaplan, J., ... (2020a)." or "Kaplan et al., 2020."
+    const apaMatch = line.match(/^([A-Z][A-Za-z'-]{1,28})(?:,|\s+et\s+al\.|\s+&|\s+and)[\s\S]*?\(?((?:19|20)\d{2}[a-z]?)\)?/);
     if (apaMatch) {
       const displayKey = `${apaMatch[1]} ${apaMatch[2]}`;
       refs.set(displayKey, {
@@ -232,8 +249,8 @@ function extractInlineCites(sentence) {
       keys.push({ key: inner, raw: m[0], style: 'bracket' });
       continue;
     }
-    const ayBracket = inner.match(/^([A-Z][A-Za-z'-]{1,28})(?:\s+et\s+al\.?)?,?\s+((?:19|20)\d{2})[a-z]?$/);
-    if (ayBracket) {
+    const ayBracket = inner.match(/^([A-Z][A-Za-z'-]{1,28})(?:\s+et\s+al\.?)?,?\s+((?:19|20)\d{2}[a-z]?)$/);
+    if (ayBracket && !isNonAuthorToken(ayBracket[1])) {
       keys.push({
         key: `${ayBracket[1]} ${ayBracket[2]}`,
         authorYearKey: normalizeAuthorYearKey(ayBracket[1], ayBracket[2]),
@@ -243,12 +260,13 @@ function extractInlineCites(sentence) {
     }
   }
 
-  // 5. Parenthetical APA/Harvard citations: (Kaplan et al., 2020; Hoffmann et al., 2022)
+  // 5. Parenthetical APA/Harvard citations: (Kaplan et al., 2020a; Hoffmann et al., 2022)
   const parenRe = /\(([^()]{4,140})\)/g;
   for (const m of work.matchAll(parenRe)) {
     const inner = m[1];
-    const itemRe = /([A-Z][A-Za-z'-]{1,28})(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'-]+|and\s+[A-Z][A-Za-z'-]+))?,?\s+((?:19|20)\d{2})[a-z]?/g;
+    const itemRe = /([A-Z][A-Za-z'-]{1,28})(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'-]+|and\s+[A-Z][A-Za-z'-]+))?,?\s+((?:19|20)\d{2}[a-z]?)/g;
     for (const im of inner.matchAll(itemRe)) {
+      if (isNonAuthorToken(im[1])) continue;
       keys.push({
         key: `${im[1]} ${im[2]}`,
         authorYearKey: normalizeAuthorYearKey(im[1], im[2]),
@@ -259,8 +277,9 @@ function extractInlineCites(sentence) {
   }
 
   // 6. Narrative APA citations: Kaplan et al. (2020), Smith and Jones (2021)
-  const narrativeRe = /\b([A-Z][A-Za-z'-]{1,28})(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'-]+|and\s+[A-Z][A-Za-z'-]+))?\s*\(\s*((?:19|20)\d{2})[a-z]?\s*\)/g;
+  const narrativeRe = /\b([A-Z][A-Za-z'-]{1,28})(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'-]+|and\s+[A-Z][A-Za-z'-]+))?\s*\(\s*((?:19|20)\d{2}[a-z]?)\s*\)/g;
   for (const nm of work.matchAll(narrativeRe)) {
+    if (isNonAuthorToken(nm[1])) continue;
     keys.push({
       key: `${nm[1]} ${nm[2]}`,
       authorYearKey: normalizeAuthorYearKey(nm[1], nm[2]),
@@ -442,8 +461,9 @@ export function analyzeManuscript(rawText) {
       }
     }
 
-    // VC005 (part 2): Breakdown percentage sum mismatch (supports LaTeX \%, excludes "95% CI")
-    if (/\b(?:breakdown|split|composed of|consisting of|comprised|made up of|distributed)\b/i.test(sentence)) {
+    // VC005 (part 2): Breakdown percentage sum mismatch (supports LaTeX \%, excludes "95% CI" & independent metric splits)
+    const isMetricComparison = /\b(?:accuracy|precision|recall|f1|auc|bleu|rouge|error\s+rate|latency|pass@\d+)\b/i.test(sentence);
+    if (/\b(?:breakdown|split|composed of|consisting of|comprised|made up of|distributed)\b/i.test(sentence) && !isMetricComparison) {
       const strippedCi = sentence.replace(/\b\d+(?:\.\d+)?\\?%\s*(?:CI|confidence\s+interval)\b/gi, '');
       const pctMatches = [...strippedCi.matchAll(/(\d+(?:\.\d+)?)\\?%/g)];
       const pcts = pctMatches.map((m) => Number(m[1]));
@@ -529,10 +549,10 @@ export function analyzeManuscript(rawText) {
     const yearScanText = ref.raw.replace(/arXiv:\d{4}\.\d{4,5}(?:v\d+)?/gi, '').replace(/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/g, '');
     const suspiciousDoi = /10\.0000\/|10\.1234\/|example\.com|placeholder/i.test(ref.raw);
     const maxValidYear = new Date().getFullYear() + 1;
-    const years = [...yearScanText.matchAll(/\b((?:19|20)\d{2})\b/g)].map((m) => Number(m[1]));
+    const years = [...yearScanText.matchAll(/\b((?:19|20)\d{2})[a-z]?\b/g)].map((m) => Number(m[1]));
     const missingYear = years.length === 0;
-    const hasValidPubYear = years.some((y) => y <= maxValidYear);
-    const futureYear = years.length > 0 && !hasValidPubYear;
+    const pubYear = years.length > 0 ? years[years.length - 1] : null;
+    const futureYear = pubYear !== null && pubYear > maxValidYear;
     if (suspiciousDoi || futureYear || missingYear) {
       refStatus = 'SUSPICIOUS';
       const reason = suspiciousDoi || futureYear ? 'placeholder/invalid DOI or future year' : 'missing publication year';
@@ -615,8 +635,8 @@ export function autoFixManuscript(rawText) {
   const overclaimMap = [
     [/\bproves?\s+conclusively\b/gi, 'indicates within our evaluation'],
     [/\bcompletely\s+eliminates\b/gi, 'substantially reduces'],
-    [/\b100%\s+accurate\b/gi, 'high-accuracy'],
-    [/\b100%\s+effective\b/gi, 'highly effective'],
+    [/\b100\\?%\s+accurate\b/gi, 'high-accuracy'],
+    [/\b100\\?%\s+effective\b/gi, 'highly effective'],
     [/\bfirst\s+ever\b/gi, 'to our knowledge, one of the first']
   ];
   for (const [re, repl] of overclaimMap) {
@@ -803,10 +823,14 @@ export function generateVerifiedBibtex(rawText) {
     const doiMatch = ref.raw.match(/\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/);
     const doi = doiMatch ? doiMatch[1].replace(/[.,;]$/, '') : '';
     const withoutDoi = ref.raw.replace(/\bdoi:\s*10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '').trim();
-    const parts = withoutDoi.split(/\.\s+/).map((p) => p.trim()).filter(Boolean);
+    const protectedStr = withoutDoi
+      .replace(/\bet\s+al\./gi, 'ET_AL_MARK.')
+      .replace(/\b([A-Z])\.(?=\s+(?:[A-Z]\.|ET_AL_MARK|&|and\b))/g, '$1_INIT_DOT');
+    const restore = (s) => s.replace(/ET_AL_MARK\.?/g, 'et al.').replace(/([A-Z])_INIT_DOT/g, '$1.');
+    const parts = protectedStr.split(/\.\s+/).map((p) => restore(p.trim())).filter(Boolean);
     const author = parts.length >= 2 ? parts[0] : 'Unknown';
-    const title = (parts.length >= 2 ? parts[1] : parts[0] || ref.raw).replace(/\s*\(?(?:19|20)\d{2}\)?\.?/g, '').trim();
-    const venue = parts.length >= 3 ? parts.slice(2).join('. ').replace(/\s*\(?(?:19|20)\d{2}\)?\.?/g, '').trim() : '';
+    const title = (parts.length >= 2 ? parts[1] : parts[0] || ref.raw).replace(/\s*\(?(?:19|20)\d{2}[a-z]?\)?\.?/g, '').trim();
+    const venue = parts.length >= 3 ? parts.slice(2).join('. ').replace(/\s*\(?(?:19|20)\d{2}[a-z]?\)?\.?/g, '').trim() : '';
 
     entries.push(
       `@article{ref_${key.replace(/[^A-Za-z0-9]/g, '_')},\n` +

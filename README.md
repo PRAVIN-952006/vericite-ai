@@ -14,7 +14,7 @@ AI writing assistants have made drafting research papers faster than ever, but t
 - **Educator Classroom Batch Audit & Exports:** Upload multiple `.pdf`/`.tex`/`.md`/`.bib` papers at once, inspect class KPIs and a risk-sorted leaderboard, export **Batch CSV**, structured **BibTeX (`.bib`)**, **Markdown (`.md`)**, or **Print / Save PDF**.
 - **AI Peer Reviewer (Gemini 2.5 Flash + 1-Click Apply Rewrite):** Passes resolved Crossref/OpenAlex abstracts to Gemini 2.5 Flash for structured JSON rewrites with 1-click **Apply Rewrite**, plus an instant offline rubric.
 
-## Run Locally & Test (31/31 Passing)
+## Run Locally & Test (40/40 Passing)
 ```bash
 npm test
 python3 -m http.server 8080

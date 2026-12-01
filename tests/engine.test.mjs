@@ -418,3 +418,54 @@ test('36. Multiple VC007 placeholders in a single sentence are ALL captured with
   assert.equal(doc.slice(vc7[0].start, vc7[0].end), '[INSERT TABLE 2]');
   assert.equal(doc.slice(vc7[1].start, vc7[1].end), '??');
 });
+
+test('37. Non-citation parentheticals, dates, datasets & conferences do NOT trigger false VC002', () => {
+  const doc = [
+    'Data were collected through (May 2024), evaluated on ImageNet (2012), and presented at NeurIPS (2023) following ISO (2022) standards [1].',
+    '',
+    '## References',
+    '[1] Smith, A. Benchmark Standards, 2024.'
+  ].join('\n');
+  const res = analyzeManuscript(doc);
+  assert.equal(res.findings.length, 0);
+  assert.equal(res.trustScore, 100);
+});
+
+test('38. Non-partition metric split does not false-positive VC005, and Auto-Fix repairs LaTeX 100\\% accurate', () => {
+  const doc = [
+    'In our evaluation, the validation split achieved 88.2% accuracy while the test split reached 84.5% accuracy.',
+    'Our classifier is 100\\% accurate on this benchmark [1].',
+    '',
+    '## References',
+    '[1] Smith, A. Classifier Benchmarks, 2024.'
+  ].join('\n');
+  const res = analyzeManuscript(doc);
+  assert.equal(res.findings.filter((f) => f.id === 'VC005').length, 0);
+  assert.equal(res.findings.filter((f) => f.id === 'VC006').length, 1);
+  const { fixed, edits } = autoFixManuscript(doc);
+  assert.equal(edits.length, 1);
+  assert.ok(fixed.includes('high-accuracy'));
+});
+
+test('39. Same-author-year APA (2020a/2020b) do not collide, and mixed valid/future year (2020 title + 2029 pub) triggers VC004', () => {
+  const doc = [
+    'Scaling results (Kaplan et al., 2020a; Kaplan et al., 2020b) outperform speculative surveys [3].',
+    '',
+    '## References',
+    'Kaplan, J. et al. (2020a). Scaling Laws Part 1. arXiv.',
+    'Kaplan, J. et al. (2020b). Scaling Laws Part 2. arXiv.',
+    '[3] Doe, J. Survey of 2020 Methods. Journal of Future AI, 2029.'
+  ].join('\n');
+  const res = analyzeManuscript(doc);
+  assert.equal(res.stats.referencesListed, 3);
+  const vc4 = res.findings.filter((f) => f.id === 'VC004');
+  assert.equal(vc4.length, 1);
+  assert.equal(vc4[0].location, 'Reference [3]');
+});
+
+test('40. generateVerifiedBibtex preserves et al. inside author field instead of splitting into title', () => {
+  const flawed = PRESETS.find((p) => p.id === 'llm-draft-flaws');
+  const bib = generateVerifiedBibtex(flawed.content);
+  assert.ok(bib.includes('author = {Vaswani, A. et al.}'));
+  assert.ok(bib.includes('title = {Attention Is All You Need}'));
+});
