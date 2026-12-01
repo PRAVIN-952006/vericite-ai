@@ -1,151 +1,250 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VeriCite AI — Research Claim Grounding &amp; Citation Integrity Workbench</title>
+  <title>VeriCite AI — Research Claim Grounding &amp; Citation Integrity Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo-mark">VC</div>
-      <div>
-        <h1>VeriCite AI</h1>
-        <p class="tagline">Real-Time Claim Grounding, LaTeX/Markdown Citation Audit &amp; Live Crossref Verification</p>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="logo-mark">VC</div>
+        <div>
+          <div class="brand-name">VeriCite AI</div>
+          <div class="brand-sub">Citation &amp; Claim Studio</div>
+        </div>
       </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="studio" type="button">
+          <span class="nav-dot"></span>
+          <span>Studio Audit</span>
+          <span id="nav-badge-findings" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="crossref" type="button">
+          <span class="nav-dot"></span>
+          <span>Crossref &amp; Alignment</span>
+        </button>
+        <button class="nav-item" data-view="graph" type="button">
+          <span class="nav-dot"></span>
+          <span>Citation Graph</span>
+        </button>
+        <button class="nav-item" data-view="reviewer" type="button">
+          <span class="nav-dot"></span>
+          <span>AI Peer Reviewer</span>
+        </button>
+        <button class="nav-item" data-view="batch" type="button">
+          <span class="nav-dot"></span>
+          <span>Classroom Batch</span>
+        </button>
+        <button class="nav-item" data-view="methodology" type="button">
+          <span class="nav-dot"></span>
+          <span>Methodology &amp; Limits</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-score-card">
+        <div class="sidebar-score-top">
+          <span class="sidebar-score-label">Trust Score</span>
+          <span id="sidebar-grade" class="grade-pill">Grade F</span>
+        </div>
+        <div class="sidebar-score-num"><span id="sidebar-score">0</span><span class="sidebar-score-max">/100</span></div>
+        <div class="sidebar-pillars" id="sidebar-pillars"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="privacy-pill">Client-Side &middot; Zero Storage</div>
+        <button id="btn-theme-toggle" class="btn btn-ghost btn-sm" type="button">Switch to Dark</button>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="preset-strip">
+          <span class="preset-label">Sample:</span>
+          <div id="preset-buttons" class="preset-buttons"></div>
+        </div>
+        <div class="top-actions">
+          <label class="btn btn-secondary upload-label" for="file-upload">Upload .tex / .md</label>
+          <input id="file-upload" type="file" accept=".tex,.md,.txt,.bib" hidden>
+          <button id="btn-autofix" class="btn btn-accent" type="button">1-Click Auto-Fix</button>
+          <button id="btn-verify-dois" class="btn btn-primary" type="button">Verify Live (Crossref)</button>
+          <button id="btn-export-bib" class="btn btn-secondary" type="button">BibTeX</button>
+          <button id="btn-export-md" class="btn btn-secondary" type="button">Report .md</button>
+        </div>
+      </header>
+
+      <div class="workflow-bar">
+        <span class="wf-title">3-Step Audit:</span>
+        <button id="wf-step-1" class="wf-step" type="button">1. Inspect Inline Highlights</button>
+        <span class="wf-arrow">&rarr;</span>
+        <button id="wf-step-2" class="wf-step" type="button">2. Check Crossref &amp; Misattribution</button>
+        <span class="wf-arrow">&rarr;</span>
+        <button id="wf-step-3" class="wf-step" type="button">3. Apply Auto-Fix Diff</button>
+      </div>
+
+      <main class="view-container">
+        <!-- VIEW 1: STUDIO AUDIT -->
+        <section id="view-studio" class="view-panel active">
+          <div class="studio-grid">
+            <section id="editor-pane" class="card editor-card">
+              <div class="card-header">
+                <div>
+                  <h2>Manuscript &amp; References</h2>
+                  <p class="card-sub">Supports Markdown, <code>\cite{key}</code>, <code>\bibitem{key}</code> &amp; drag-and-drop</p>
+                </div>
+                <div class="header-controls">
+                  <div class="view-toggle" role="group" aria-label="Editor view mode">
+                    <button id="btn-mode-edit" class="toggle-btn active" type="button">Edit</button>
+                    <button id="btn-mode-annotated" class="toggle-btn" type="button">Annotated Highlights</button>
+                  </div>
+                  <span id="editor-meta" class="meta-pill">0 sentences &middot; 0 refs</span>
+                </div>
+              </div>
+              <textarea id="manuscript-input" spellcheck="false" placeholder="Paste your research abstract, LaTeX (\cite{key}, \bibitem{key}), or Markdown draft with a ## References section..."></textarea>
+              <div id="annotated-view" class="annotated-view" hidden></div>
+              <div id="autofix-banner" class="autofix-banner" hidden></div>
+              <div class="card-footer">
+                <span class="hint">Deterministic engine runs locally in &lt;1 ms</span>
+                <button id="btn-clear" class="btn btn-ghost btn-sm" type="button">Clear Editor</button>
+              </div>
+            </section>
+
+            <section class="card audit-card">
+              <div class="score-hero">
+                <div class="gauge-wrap">
+                  <svg viewBox="0 0 120 120" class="gauge-svg" aria-label="Trust score gauge">
+                    <circle cx="60" cy="60" r="50" class="gauge-bg"></circle>
+                    <circle id="gauge-arc" cx="60" cy="60" r="50" class="gauge-arc" stroke-dasharray="314.16" stroke-dashoffset="314.16"></circle>
+                  </svg>
+                  <div class="gauge-center">
+                    <span id="score-number">100</span>
+                    <span id="score-grade" class="grade-badge">Grade A</span>
+                  </div>
+                </div>
+                <div class="score-details">
+                  <h2 id="score-headline">Camera-Ready Integrity</h2>
+                  <p id="score-sub" class="muted">Every quantitative claim is grounded and all citations reconcile.</p>
+                  <div class="stat-chips" id="stat-chips"></div>
+                  <div class="pillar-grid" id="pillar-grid"></div>
+                </div>
+              </div>
+              <div class="findings-header">
+                <h3>Deterministic Audit Findings (<span id="tab-count-findings">0</span>)</h3>
+                <span class="hint">Click any card to jump to source</span>
+              </div>
+              <div id="findings-list" class="findings-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- VIEW 2: CROSSREF & CLAIM ALIGNMENT -->
+        <section id="view-crossref" class="view-panel">
+          <div class="card full-card">
+            <div class="card-header">
+              <div>
+                <h2>Live Crossref Verification &amp; Claim-vs-Abstract Alignment</h2>
+                <p class="card-sub">Resolves DOIs and DOI-less bibliography titles against <code>api.crossref.org</code>, then checks whether each cited paper's title and abstract actually support your claim.</p>
+              </div>
+              <button id="btn-verify-dois-view" class="btn btn-primary" type="button">Run Live Crossref Audit</button>
+            </div>
+            <div id="doi-results" class="findings-list padded-body">
+              <p class="muted">Click <strong>Verify Live (Crossref)</strong> to resolve every reference and run Claim-vs-Abstract alignment.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: CLAIM-CITATION GRAPH -->
+        <section id="view-graph" class="view-panel">
+          <div class="card full-card">
+            <div class="card-header">
+              <div>
+                <h2>Interactive Claim-to-Citation Grounding Graph</h2>
+                <p class="card-sub">Maps inline claims on the left to bibliography entries on the right. Green edges indicate grounded references; red dashed edges expose uncited metrics, orphaned keys, or placeholder metadata.</p>
+              </div>
+            </div>
+            <div id="graph-container" class="graph-container padded-body"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: AI PEER REVIEWER -->
+        <section id="view-reviewer" class="view-panel">
+          <div class="card full-card">
+            <div class="card-header">
+              <div>
+                <h2>AI Peer Reviewer (Gemini 2.5 Flash + Offline Rubric)</h2>
+                <p class="card-sub">Add an optional Gemini key (kept strictly in browser memory) for deep semantic critique &amp; hedged rewrites, or run our instant offline rubric with zero setup.</p>
+              </div>
+            </div>
+            <div class="padded-body">
+              <div class="ai-key-row">
+                <input id="gemini-key" type="password" placeholder="Optional: Gemini key (stays in browser RAM only)" autocomplete="off">
+                <button id="btn-run-ai" class="btn btn-primary" type="button">Run AI Peer Review</button>
+              </div>
+              <div id="ai-output" class="ai-output">
+                <p class="muted">Click <strong>Run AI Peer Review</strong> to generate targeted revision suggestions and claim-hedging rewrites.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: CLASSROOM BATCH AUDIT -->
+        <section id="view-batch" class="view-panel">
+          <div class="card full-card">
+            <div class="card-header">
+              <div>
+                <h2>Educator Batch &amp; Classroom Integrity Dashboard</h2>
+                <p class="card-sub">Built for instructors, TA graders, and program chairs: audit multiple student papers or submissions in parallel and export a class CSV.</p>
+              </div>
+              <div class="batch-controls">
+                <button id="btn-load-sample-batch" class="btn btn-primary" type="button">Load Sample Class (4 Papers)</button>
+                <label class="btn btn-secondary upload-label" for="batch-upload">Upload Multiple (.tex / .md)</label>
+                <input id="batch-upload" type="file" accept=".tex,.md,.txt,.bib" multiple hidden>
+                <button id="btn-export-batch-csv" class="btn btn-secondary" type="button">Export Batch CSV</button>
+              </div>
+            </div>
+            <div class="padded-body">
+              <div id="batch-summary" class="batch-summary"></div>
+              <div id="batch-table-wrap" class="batch-table-wrap">
+                <p class="muted">Click <strong>Load Sample Class (4 Papers)</strong> or upload multiple manuscripts to generate a class integrity leaderboard.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: METHODOLOGY & RESPONSIBLE AI -->
+        <section id="view-methodology" class="view-panel">
+          <div class="card full-card">
+            <div class="card-header">
+              <div>
+                <h2>Methodology, Scoring Formula &amp; Responsible AI Boundaries</h2>
+                <p class="card-sub">Every score is deterministic, explainable, and open-source in <code>src/engine.mjs</code> (16/16 automated Node tests passing).</p>
+              </div>
+            </div>
+            <div class="method-grid padded-body">
+              <div class="method-card">
+                <h3>1. Deterministic Integrity Gates (VC001&ndash;VC007)</h3>
+                <p>VeriCite AI evaluates uncited quantitative claims (<code>VC001</code>, &minus;18), orphaned inline citations (<code>VC002</code>, &minus;24), unused bibliography entries (<code>VC003</code>, &minus;6), placeholder DOIs or missing years (<code>VC004</code>, &minus;26), ratio and percentage sum mismatches (<code>VC005</code>, &minus;22), unhedged superlatives (<code>VC006</code>, &minus;12), and leftover draft placeholders (<code>VC007</code>, &minus;25).</p>
+              </div>
+              <div class="method-card">
+                <h3>2. Live Crossref Resolution &amp; Claim-vs-Abstract Alignment</h3>
+                <p>Queries <code>api.crossref.org</code> by DOI or bibliographic title, strips JATS XML tags from returned abstracts, and computes domain-term overlap (<code>ALIGNED</code> &ge;2 terms, <code>PARTIAL</code> 1 term, <code>MISATTRIBUTED</code> 0 terms) to flag real papers cited for unrelated claims.</p>
+              </div>
+              <div class="method-card">
+                <h3>3. Honest Limitations &amp; Privacy Guarantee</h3>
+                <p>Claim-vs-Abstract alignment uses lexical domain-term overlap rather than full NLI entailment, so heavy paraphrasing can score <code>PARTIAL</code>. Self-experiment exemptions rely on explicit phrasing (e.g., &ldquo;in our evaluation&rdquo;). Zero manuscript text is stored on any server; Crossref receives only reference strings, and optional Gemini keys stay strictly in browser RAM.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
-    <div class="top-actions">
-      <label class="btn btn-secondary upload-label" for="file-upload">Upload .tex / .md</label>
-      <input id="file-upload" type="file" accept=".tex,.md,.txt,.bib" hidden>
-      <button id="btn-autofix" class="btn btn-accent" type="button">1-Click Auto-Fix</button>
-      <button id="btn-export-bib" class="btn btn-secondary" type="button">Export BibTeX</button>
-      <button id="btn-export-md" class="btn btn-secondary" type="button">Export Report (.md)</button>
-      <button id="btn-verify-dois" class="btn btn-primary" type="button">Verify Citations Live (Crossref)</button>
-    </div>
-  </header>
-
-  <section class="preset-bar" aria-label="Sample manuscripts">
-    <span class="preset-label">Load Sample:</span>
-    <div id="preset-buttons" class="preset-buttons"></div>
-  </section>
-
-  <main class="workspace">
-    <section id="editor-pane" class="pane editor-pane">
-      <div class="pane-header">
-        <h2>Manuscript &amp; References <span class="sub-hint">(Drag &amp; drop .tex / .md file here)</span></h2>
-        <div class="header-controls">
-          <div class="view-toggle" role="group" aria-label="Editor view mode">
-            <button id="btn-mode-edit" class="toggle-btn active" type="button">Edit</button>
-            <button id="btn-mode-annotated" class="toggle-btn" type="button">Annotated Highlights</button>
-          </div>
-          <span id="editor-meta" class="meta-pill">0 sentences &middot; 0 refs</span>
-        </div>
-      </div>
-      <textarea id="manuscript-input" spellcheck="false" placeholder="Paste your research abstract, LaTeX (\cite{key}, \bibitem{key}), or Markdown draft with a ## References section..."></textarea>
-      <div id="annotated-view" class="annotated-view" hidden></div>
-      <div id="autofix-banner" class="autofix-banner" hidden></div>
-      <div class="editor-footer">
-        <span class="hint">Deterministic engine runs locally in &lt;1 ms &middot; Zero-backend privacy</span>
-        <button id="btn-clear" class="btn btn-ghost" type="button">Clear</button>
-      </div>
-    </section>
-
-    <section class="pane results-pane">
-      <div class="score-banner">
-        <div class="gauge-wrap">
-          <svg viewBox="0 0 120 120" class="gauge-svg" aria-label="Trust score gauge">
-            <circle cx="60" cy="60" r="50" class="gauge-bg"></circle>
-            <circle id="gauge-arc" cx="60" cy="60" r="50" class="gauge-arc" stroke-dasharray="314.16" stroke-dashoffset="314.16"></circle>
-          </svg>
-          <div class="gauge-center">
-            <span id="score-number">100</span>
-            <span id="score-grade" class="grade-badge">A</span>
-          </div>
-        </div>
-        <div class="score-details">
-          <h2 id="score-headline">Camera-Ready Integrity</h2>
-          <p id="score-sub" class="muted">Every quantitative claim is grounded and all citations reconcile.</p>
-          <div class="stat-chips" id="stat-chips"></div>
-          <div class="pillar-grid" id="pillar-grid"></div>
-        </div>
-      </div>
-
-      <div class="tabs" role="tablist">
-        <button class="tab active" data-tab="findings" type="button">Findings (<span id="tab-count-findings">0</span>)</button>
-        <button class="tab" data-tab="graph" type="button">Claim-Citation Graph</button>
-        <button class="tab" data-tab="ai-review" type="button">AI Peer Reviewer</button>
-        <button class="tab" data-tab="doi-check" type="button">Live Crossref Verifier</button>
-        <button class="tab" data-tab="batch" type="button">Batch / Classroom Audit</button>
-        <button class="tab" data-tab="methodology" type="button">Methodology &amp; AI Limits</button>
-      </div>
-
-      <div id="panel-findings" class="tab-panel active">
-        <div id="findings-list" class="findings-list"></div>
-      </div>
-
-      <div id="panel-graph" class="tab-panel">
-        <p class="panel-intro">Visualizes how inline claims in your manuscript map to bibliography entries. Red nodes highlight uncited quantitative claims, missing references, or suspicious metadata.</p>
-        <div id="graph-container" class="graph-container"></div>
-      </div>
-
-      <div id="panel-ai-review" class="tab-panel">
-        <div class="ai-controls">
-          <div class="ai-key-row">
-            <input id="gemini-key" type="password" placeholder="Optional: Gemini key (stays in browser memory only)" autocomplete="off">
-            <button id="btn-run-ai" class="btn btn-primary" type="button">Run AI Peer Review</button>
-          </div>
-          <p class="hint">With a Gemini key, VeriCite calls <code>gemini-2.5-flash</code> for deep semantic critique &amp; hedged rewrites. Without one, it runs our built-in deterministic peer-review rubric instantly.</p>
-        </div>
-        <div id="ai-output" class="ai-output">
-          <p class="muted">Click <strong>Run AI Peer Review</strong> to generate targeted revision suggestions and claim-hedging rewrites.</p>
-        </div>
-      </div>
-
-      <div id="panel-doi-check" class="tab-panel">
-        <p class="panel-intro">Queries the public Crossref REST API (<code>api.crossref.org</code>) to verify DOIs <em>and</em> bibliography titles without DOIs, flagging low-similarity or unresolvable citations.</p>
-        <div id="doi-results" class="findings-list">
-          <p class="muted">Click <strong>Verify Citations Live (Crossref)</strong> in the top bar to audit every reference against Crossref.</p>
-        </div>
-      </div>
-
-      <div id="panel-batch" class="tab-panel">
-        <p class="panel-intro">Designed for educators, TA graders, and program chairs: audit multiple student papers or submissions in parallel and export a class integrity CSV.</p>
-        <div class="batch-controls">
-          <button id="btn-load-sample-batch" class="btn btn-primary" type="button">Load Sample Class (4 Papers)</button>
-          <label class="btn btn-secondary upload-label" for="batch-upload">Upload Multiple (.tex / .md)</label>
-          <input id="batch-upload" type="file" accept=".tex,.md,.txt,.bib" multiple hidden>
-          <button id="btn-export-batch-csv" class="btn btn-secondary" type="button">Export Batch CSV</button>
-        </div>
-        <div id="batch-summary" class="batch-summary"></div>
-        <div id="batch-table-wrap" class="batch-table-wrap">
-          <p class="muted">Click <strong>Load Sample Class (4 Papers)</strong> or upload multiple manuscripts to generate a class integrity leaderboard.</p>
-        </div>
-      </div>
-
-      <div id="panel-methodology" class="tab-panel">
-        <div class="method-grid">
-          <div class="method-card">
-            <h3>1. Deterministic Integrity Gates (VC001&ndash;VC007)</h3>
-            <p>Every score deduction is 100% repeatable and auditable in <code>src/engine.mjs</code>: uncited quantitative claims (<code>VC001</code>), orphaned citations (<code>VC002</code>), unused references (<code>VC003</code>), placeholder DOIs/missing years (<code>VC004</code>), ratio &amp; percentage sum mismatches (<code>VC005</code>), unhedged superlatives (<code>VC006</code>), and leftover draft markers (<code>VC007</code>).</p>
-          </div>
-          <div class="method-card">
-            <h3>2. Live Crossref + Claim-vs-Abstract Alignment</h3>
-            <p>Queries <code>api.crossref.org</code> by DOI or bibliographic title, strips JATS XML from abstracts, and scores domain-term overlap (<code>ALIGNED</code>, <code>PARTIAL</code>, <code>MISATTRIBUTED</code>) to catch real papers cited for unrelated claims.</p>
-          </div>
-          <div class="method-card">
-            <h3>3. Honest Boundaries &amp; Responsible AI</h3>
-            <p>Claim-vs-Abstract alignment uses lexical domain-term overlap rather than full NLI entailment, so paraphrased synonyms can score <code>PARTIAL</code>. Self-experiment exemptions rely on explicit phrasing (e.g., &ldquo;in our evaluation&rdquo;). All deterministic checks run locally in-browser with zero manuscript storage; optional Gemini 2.5 Flash keys stay strictly in browser RAM.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <span>Built for SLAY HACKS 2026 &middot; VeriCite AI &middot; Client-side privacy-first verification</span>
-    <span>MIT Licensed Open Source</span>
-  </footer>
+  </div>
 
   <script type="module" src="src/app.mjs"></script>
 </body>

@@ -28,6 +28,10 @@ const statChipsEl = document.getElementById('stat-chips');
 const pillarGridEl = document.getElementById('pillar-grid');
 const findingsListEl = document.getElementById('findings-list');
 const tabCountFindingsEl = document.getElementById('tab-count-findings');
+const navBadgeFindingsEl = document.getElementById('nav-badge-findings');
+const sidebarScoreEl = document.getElementById('sidebar-score');
+const sidebarGradeEl = document.getElementById('sidebar-grade');
+const sidebarPillarsEl = document.getElementById('sidebar-pillars');
 const graphContainerEl = document.getElementById('graph-container');
 const aiOutputEl = document.getElementById('ai-output');
 const geminiKeyEl = document.getElementById('gemini-key');
@@ -36,6 +40,7 @@ const fileUploadEl = document.getElementById('file-upload');
 const batchUploadEl = document.getElementById('batch-upload');
 const batchSummaryEl = document.getElementById('batch-summary');
 const batchTableWrapEl = document.getElementById('batch-table-wrap');
+const themeToggleEl = document.getElementById('btn-theme-toggle');
 
 let currentAnalysis = null;
 let currentBatch = null;
@@ -51,9 +56,18 @@ function escapeHtml(str) {
 }
 
 function colorForScore(score) {
-  if (score >= 85) return '#10b981';
-  if (score >= 60) return '#f59e0b';
-  return '#f43f5e';
+  if (score >= 85) return '#059669';
+  if (score >= 60) return '#d97706';
+  return '#dc2626';
+}
+
+function switchView(viewName) {
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+  document.querySelectorAll('.view-panel').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `view-${viewName}`);
+  });
 }
 
 function setEditorMode(mode) {
@@ -109,10 +123,6 @@ function renderAnnotatedView(text, findings) {
 
   annotatedViewEl.querySelectorAll('.hl-mark[data-finding-idx]').forEach((mark) => {
     mark.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      document.querySelector('[data-tab="findings"]').classList.add('active');
-      document.getElementById('panel-findings').classList.add('active');
       const card = findingsListEl.querySelector(`.finding-card[data-finding-idx="${mark.dataset.findingIdx}"]`);
       if (card) {
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -127,8 +137,8 @@ function renderGraph(graph) {
   const claims = graph.claims;
   const refs = graph.refs;
   const rows = Math.max(claims.length, refs.length, 1);
-  const height = Math.max(240, rows * 52 + 40);
-  const width = 560;
+  const height = Math.max(260, rows * 54 + 40);
+  const width = 620;
 
   const statusColor = (st) => {
     if (st === 'GROUNDED') return '#10b981';
@@ -138,11 +148,11 @@ function renderGraph(graph) {
 
   const claimPos = new Map();
   claims.forEach((c, i) => {
-    claimPos.set(c.id, { x: 115, y: 42 + i * 50 });
+    claimPos.set(c.id, { x: 120, y: 44 + i * 52 });
   });
   const refPos = new Map();
   refs.forEach((r, i) => {
-    refPos.set(r.id, { x: 445, y: 42 + i * 50 });
+    refPos.set(r.id, { x: 500, y: 44 + i * 52 });
   });
 
   const edgeSvg = graph.edges
@@ -152,7 +162,7 @@ function renderGraph(graph) {
       if (!a || !b) return '';
       const col = e.status === 'GROUNDED' ? '#10b981' : '#f43f5e';
       const dash = e.status === 'GROUNDED' ? '' : 'stroke-dasharray="5,4"';
-      return `<path d="M ${a.x + 75} ${a.y} C ${a.x + 155} ${a.y}, ${b.x - 155} ${b.y}, ${b.x - 75} ${b.y}" fill="none" stroke="${col}" stroke-width="2" ${dash} opacity="0.85" />`;
+      return `<path d="M ${a.x + 80} ${a.y} C ${a.x + 170} ${a.y}, ${b.x - 170} ${b.y}, ${b.x - 80} ${b.y}" fill="none" stroke="${col}" stroke-width="2" ${dash} opacity="0.85" />`;
     })
     .join('');
 
@@ -161,10 +171,10 @@ function renderGraph(graph) {
       const p = claimPos.get(c.id);
       const col = statusColor(c.status);
       return `
-        <g transform="translate(${p.x - 75}, ${p.y - 17})">
-          <rect width="150" height="34" rx="8" fill="#182142" stroke="${col}" stroke-width="1.6"/>
-          <text x="75" y="15" text-anchor="middle" fill="#eef2ff" font-size="11" font-weight="600">${escapeHtml(c.label)}</text>
-          <text x="75" y="28" text-anchor="middle" fill="${col}" font-size="9" font-family="monospace">${escapeHtml(c.status)}</text>
+        <g transform="translate(${p.x - 80}, ${p.y - 18})">
+          <rect width="160" height="36" rx="8" fill="#1e293b" stroke="${col}" stroke-width="1.6"/>
+          <text x="80" y="15" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="600">${escapeHtml(c.label)}</text>
+          <text x="80" y="29" text-anchor="middle" fill="${col}" font-size="9" font-family="monospace">${escapeHtml(c.status)}</text>
         </g>`;
     })
     .join('');
@@ -174,10 +184,10 @@ function renderGraph(graph) {
       const p = refPos.get(r.id);
       const col = statusColor(r.status);
       return `
-        <g transform="translate(${p.x - 75}, ${p.y - 17})">
-          <rect width="150" height="34" rx="8" fill="#182142" stroke="${col}" stroke-width="1.6"/>
-          <text x="75" y="15" text-anchor="middle" fill="#eef2ff" font-size="11" font-weight="600">${escapeHtml(r.label)}</text>
-          <text x="75" y="28" text-anchor="middle" fill="${col}" font-size="9" font-family="monospace">${escapeHtml(r.status)}</text>
+        <g transform="translate(${p.x - 80}, ${p.y - 18})">
+          <rect width="160" height="36" rx="8" fill="#1e293b" stroke="${col}" stroke-width="1.6"/>
+          <text x="80" y="15" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="600">${escapeHtml(r.label)}</text>
+          <text x="80" y="29" text-anchor="middle" fill="${col}" font-size="9" font-family="monospace">${escapeHtml(r.status)}</text>
         </g>`;
     })
     .join('');
@@ -189,8 +199,8 @@ function renderGraph(graph) {
 
   graphContainerEl.innerHTML = `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Claim to citation grounding graph">
-      <text x="115" y="16" text-anchor="middle" fill="#9aa7cf" font-size="10" font-family="monospace">MANUSCRIPT CLAIMS</text>
-      <text x="445" y="16" text-anchor="middle" fill="#9aa7cf" font-size="10" font-family="monospace">BIBLIOGRAPHY</text>
+      <text x="120" y="16" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="monospace">MANUSCRIPT CLAIMS</text>
+      <text x="500" y="16" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="monospace">BIBLIOGRAPHY</text>
       ${edgeSvg}
       ${claimSvg}
       ${refSvg}
@@ -199,6 +209,7 @@ function renderGraph(graph) {
 
 function jumpToSnippet(snippet, findingIdx) {
   if (!snippet) return;
+  switchView('studio');
   if (editorMode === 'annotated') {
     const mark = annotatedViewEl.querySelector(`.hl-mark[data-finding-idx="${findingIdx}"]`);
     if (mark) {
@@ -222,11 +233,16 @@ function render() {
   editorMetaEl.textContent = `${res.stats.sentences} sentences · ${res.stats.citationsUsed} cited · ${res.stats.referencesListed} refs`;
   scoreNumberEl.textContent = String(res.trustScore);
   scoreGradeEl.textContent = `Grade ${res.grade}`;
+  sidebarScoreEl.textContent = String(res.trustScore);
+  sidebarGradeEl.textContent = `Grade ${res.grade}`;
+  navBadgeFindingsEl.textContent = String(res.findings.length);
 
   const color = colorForScore(res.trustScore);
   gaugeArcEl.style.stroke = color;
   gaugeArcEl.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - res.trustScore / 100));
   scoreGradeEl.style.color = color;
+  sidebarGradeEl.style.color = color;
+  sidebarScoreEl.style.color = color;
 
   if (res.findings.length === 0) {
     scoreHeadlineEl.textContent = 'Camera-Ready Integrity';
@@ -261,6 +277,10 @@ function render() {
           <div class="pillar-track"><div class="pillar-fill" style="width:${val}%;background:${c};"></div></div>
         </div>`;
     })
+    .join('');
+
+  sidebarPillarsEl.innerHTML = pillarNames
+    .map(([label, val]) => `<div class="sp-row"><span>${label}</span><span style="color:${colorForScore(val)}">${val}%</span></div>`)
     .join('');
 
   tabCountFindingsEl.textContent = String(res.findings.length);
@@ -305,6 +325,7 @@ function render() {
 }
 
 function applyAutoFix() {
+  switchView('studio');
   const beforeText = inputEl.value;
   const before = analyzeManuscript(beforeText);
   const { fixed, edits } = autoFixManuscript(beforeText);
@@ -357,7 +378,7 @@ async function runAiReview() {
     ];
     if (analysis.findings.length === 0) {
       lines.push('1. Overall Assessment: Ready for submission. All quantitative statements are either scoped to local experiments or anchored to listed references.');
-      lines.push('2. Recommended Next Step: Click "Verify Citations Live (Crossref)" to confirm external registry resolution.');
+      lines.push('2. Recommended Next Step: Click "Verify Live (Crossref)" to confirm external registry resolution.');
     } else {
       lines.push('Priority Revision Checklist:');
       analysis.findings.forEach((f, i) => {
@@ -406,10 +427,7 @@ async function runAiReview() {
 }
 
 async function verifyCitationsLive() {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-  document.querySelector('[data-tab="doi-check"]').classList.add('active');
-  document.getElementById('panel-doi-check').classList.add('active');
+  switchView('crossref');
 
   const analysis = currentAnalysis || analyzeManuscript(inputEl.value);
   const refs = analysis.references || [];
@@ -537,7 +555,7 @@ function renderBatch(items) {
     <div class="kpi-box"><div class="kpi-label">Papers</div><div class="kpi-val">${summary.count}</div></div>
     <div class="kpi-box"><div class="kpi-label">Avg Score</div><div class="kpi-val" style="color:${colorForScore(summary.avgScore)}">${summary.avgScore}</div></div>
     <div class="kpi-box"><div class="kpi-label">Pass (&ge;80)</div><div class="kpi-val">${summary.passCount}/${summary.count} (${summary.passRate}%)</div></div>
-    <div class="kpi-box"><div class="kpi-label">Critical Flags</div><div class="kpi-val" style="color:${summary.totalCritical ? '#f43f5e' : '#10b981'}">${summary.totalCritical}</div></div>`;
+    <div class="kpi-box"><div class="kpi-label">Critical Flags</div><div class="kpi-val" style="color:${summary.totalCritical ? '#dc2626' : '#059669'}">${summary.totalCritical}</div></div>`;
 
   const sorted = [...rows].sort((a, b) => a.trustScore - b.trustScore);
   batchTableWrapEl.innerHTML = `
@@ -564,10 +582,7 @@ function renderBatch(items) {
       inputEl.value = row.content;
       autofixBannerEl.hidden = true;
       render();
-      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      document.querySelector('[data-tab="findings"]').classList.add('active');
-      document.getElementById('panel-findings').classList.add('active');
+      switchView('studio');
     });
   });
 }
@@ -579,6 +594,7 @@ function loadUploadedFile(file) {
     inputEl.value = String(reader.result || '');
     autofixBannerEl.hidden = true;
     render();
+    switchView('studio');
   };
   reader.readAsText(file);
 }
@@ -595,8 +611,26 @@ editorPaneEl.addEventListener('drop', (e) => {
   loadUploadedFile(e.dataTransfer?.files?.[0]);
 });
 
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
+});
+
 btnModeEditEl.addEventListener('click', () => setEditorMode('edit'));
 btnModeAnnotatedEl.addEventListener('click', () => setEditorMode('annotated'));
+
+themeToggleEl.addEventListener('click', () => {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  themeToggleEl.textContent = next === 'dark' ? 'Switch to Paper' : 'Switch to Dark';
+});
+
+document.getElementById('wf-step-1').addEventListener('click', () => {
+  switchView('studio');
+  setEditorMode('annotated');
+});
+document.getElementById('wf-step-2').addEventListener('click', verifyCitationsLive);
+document.getElementById('wf-step-3').addEventListener('click', applyAutoFix);
 
 PRESETS.forEach((preset, idx) => {
   const btn = document.createElement('button');
@@ -609,17 +643,9 @@ PRESETS.forEach((preset, idx) => {
     inputEl.value = preset.content;
     autofixBannerEl.hidden = true;
     render();
+    switchView('studio');
   });
   presetButtonsEl.appendChild(btn);
-});
-
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-    tab.classList.add('active');
-    document.getElementById(`panel-${tab.dataset.tab}`).classList.add('active');
-  });
 });
 
 inputEl.addEventListener('input', () => {
@@ -656,6 +682,7 @@ document.getElementById('btn-export-batch-csv').addEventListener('click', () => 
 });
 document.getElementById('btn-run-ai').addEventListener('click', runAiReview);
 document.getElementById('btn-verify-dois').addEventListener('click', verifyCitationsLive);
+document.getElementById('btn-verify-dois-view').addEventListener('click', verifyCitationsLive);
 
 inputEl.value = PRESETS[0].content;
 render();
