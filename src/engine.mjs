@@ -73,7 +73,7 @@ export function splitSections(text) {
   if (/^\s*@[A-Za-z]+\s*\{/m.test(str) && !/(?:^|\n)#{1,3}\s+/m.test(str) && !/\\section\{/.test(str)) {
     return { body: '', refsText: str, header: '', refsOffset: 0 };
   }
-  const refHeaderRe = /(?:^|\n)(?:#{0,3}\s*(?:References|Bibliography)|\\begin\{thebibliography\}(?:\{[^}]*\})?)\s*\n/i;
+  const refHeaderRe = /(?:^|\n)(?:#{0,3}\s*(?:References|Bibliography)|\\section\*?\{(?:References|Bibliography)\}|\\begin\{thebibliography\}(?:\{[^}]*\})?)\s*\n/i;
   const match = str.match(refHeaderRe);
   if (!match) {
     return { body: str, refsText: '', header: '', refsOffset: str.length };
@@ -118,6 +118,7 @@ export function parseBibtexEntries(text) {
       bibType: type,
       author,
       title,
+      journal,
       year,
       doi,
       offset: m.index
@@ -208,13 +209,22 @@ function extractInlineCites(sentence) {
   // 3. Strip [INSERT ...] placeholders so VC007 placeholders aren't double-counted as VC002
   work = work.replace(/\[INSERT[^\]]*\]/gi, ' ');
 
-  // 4. Bracket citations: [1], [1, 2], [Smith2024], [Author, 2020]
+  // 4. Bracket citations: [1], [1, 2], [1-3], [1–3], [Smith2024], [Author, 2020]
   const bracketRe = /\[([^\]]{1,45})\]/g;
   for (const m of work.matchAll(bracketRe)) {
     const inner = m[1].trim();
-    if (/^\d+(?:\s*,\s*\d+)*$/.test(inner)) {
-      for (const n of inner.split(',')) {
-        keys.push({ key: n.trim(), raw: m[0], style: 'bracket' });
+    if (/^\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*$/.test(inner)) {
+      for (const part of inner.split(',')) {
+        const rangeMatch = part.trim().match(/^(\d+)\s*[-–]\s*(\d+)$/);
+        if (rangeMatch) {
+          const a = Number(rangeMatch[1]);
+          const b = Number(rangeMatch[2]);
+          if (b >= a && b - a <= 20) {
+            for (let n = a; n <= b; n += 1) keys.push({ key: String(n), raw: m[0], style: 'bracket' });
+          }
+        } else {
+          keys.push({ key: part.trim(), raw: m[0], style: 'bracket' });
+        }
       }
       continue;
     }
@@ -246,6 +256,17 @@ function extractInlineCites(sentence) {
         style: 'apa'
       });
     }
+  }
+
+  // 6. Narrative APA citations: Kaplan et al. (2020), Smith and Jones (2021)
+  const narrativeRe = /\b([A-Z][A-Za-z'-]{1,28})(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'-]+|and\s+[A-Z][A-Za-z'-]+))?\s*\(\s*((?:19|20)\d{2})[a-z]?\s*\)/g;
+  for (const nm of work.matchAll(narrativeRe)) {
+    keys.push({
+      key: `${nm[1]} ${nm[2]}`,
+      authorYearKey: normalizeAuthorYearKey(nm[1], nm[2]),
+      raw: nm[0],
+      style: 'apa'
+    });
   }
 
   return keys;
@@ -371,9 +392,9 @@ export function analyzeManuscript(rawText) {
       citedClaims.push({ id: sId, index: idx + 1, sentence, citeKeys: [...new Set(resolvedKeysInSentence)] });
     }
 
-    // VC007: Unresolved draft placeholders (fixed: no \b around non-word ?? or [INSERT ...])
-    const placeholder = sentence.match(/(?:\b(?:TBD|TODO|FIXME|XX%)\b|\?\?|\[INSERT[^\]]*\])/i);
-    if (placeholder) {
+    // VC007: Unresolved draft placeholders (matches all occurrences per sentence, supports XX\%)
+    const placeholderRe = /(?:\b(?:TBD|TODO|FIXME)\b|\bXX\\?%|\?\?|\[INSERT[^\]]*\])/gi;
+    for (const placeholder of sentence.matchAll(placeholderRe)) {
       const absStart = sObj.start + placeholder.index;
       addFinding(
         'VC007',
@@ -385,8 +406,8 @@ export function analyzeManuscript(rawText) {
       );
     }
 
-    // VC006: Unhedged superlative / overclaim
-    const overclaim = sentence.match(/\b(100%\s+(?:accurate|effective|guaranteed)|proves?\s+conclusively|first\s+ever|completely\s+eliminates|undisputed)\b/i);
+    // VC006: Unhedged superlative / overclaim (supports LaTeX 100\%)
+    const overclaim = sentence.match(/\b(100\\?%\s+(?:accurate|effective|guaranteed)|proves?\s+conclusively|first\s+ever|completely\s+eliminates|undisputed)\b/i);
     if (overclaim) {
       const absStart = sObj.start + overclaim.index;
       addFinding(
@@ -399,8 +420,8 @@ export function analyzeManuscript(rawText) {
       );
     }
 
-    // VC005 (part 1): Ratio-to-percentage mismatch (supports "16 of 20 (75%)", "16/20 (75%)", "14 out of 20 subjects (60%)")
-    const ratioRe = /\b(\d+)\s*(?:\/|\s+(?:of|out of)\s+)\s*(\d+)(?:\s+[A-Za-z][A-Za-z0-9_-]{1,20}){0,2}\s*\((\d+(?:\.\d+)?)%\)/gi;
+    // VC005 (part 1): Ratio-to-percentage mismatch (supports LaTeX \%, slash, and noun ratios)
+    const ratioRe = /\b(\d+)\s*(?:\/|\s+(?:of|out of)\s+)\s*(\d+)(?:\s+[A-Za-z][A-Za-z0-9_-]{1,20}){0,2}\s*\((\d+(?:\.\d+)?)\\?%\)/gi;
     for (const ratioMatch of sentence.matchAll(ratioRe)) {
       const num = Number(ratioMatch[1]);
       const den = Number(ratioMatch[2]);
@@ -421,15 +442,15 @@ export function analyzeManuscript(rawText) {
       }
     }
 
-    // VC005 (part 2): Breakdown percentage sum mismatch (excludes "95% CI" / "99% confidence interval")
+    // VC005 (part 2): Breakdown percentage sum mismatch (supports LaTeX \%, excludes "95% CI")
     if (/\b(?:breakdown|split|composed of|consisting of|comprised|made up of|distributed)\b/i.test(sentence)) {
-      const strippedCi = sentence.replace(/\b\d+(?:\.\d+)?%\s*(?:CI|confidence\s+interval)\b/gi, '');
-      const pctMatches = [...strippedCi.matchAll(/(\d+(?:\.\d+)?)%/g)];
+      const strippedCi = sentence.replace(/\b\d+(?:\.\d+)?\\?%\s*(?:CI|confidence\s+interval)\b/gi, '');
+      const pctMatches = [...strippedCi.matchAll(/(\d+(?:\.\d+)?)\\?%/g)];
       const pcts = pctMatches.map((m) => Number(m[1]));
       if (pcts.length >= 2) {
         const total = pcts.reduce((a, b) => a + b, 0);
         if (Math.abs(total - 100) > 1.0) {
-          const firstPctStr = `${pcts[0]}%`;
+          const firstPctStr = pctMatches[0][0];
           const localIdx = sentence.indexOf(firstPctStr);
           const absStart = localIdx >= 0 ? sObj.start + localIdx : sObj.start;
           addFinding(
@@ -444,9 +465,9 @@ export function analyzeManuscript(rawText) {
       }
     }
 
-    // VC001: Uncited quantitative claim
+    // VC001: Uncited quantitative claim (supports LaTeX \%)
     const hasQuantClaim =
-      /\b\d+(?:\.\d+)?%|\b\d+(?:\.\d+)?x\s+(?:faster|higher|lower|more|less)\b|\bp\s*<\s*0\.\d+\b|\breduced\s+by\s+\d+|\boutperform(?:s|ed)\s+.+\s+by\s+\d+/i.test(
+      /\b\d+(?:\.\d+)?\\?%|\b\d+(?:\.\d+)?x\s+(?:faster|higher|lower|more|less)\b|\bp\s*<\s*0\.\d+\b|\breduced\s+by\s+\d+|\boutperform(?:s|ed)\s+.+\s+by\s+\d+/i.test(
         sentence
       );
     const isSelfExperiment = /\b(our\s+(?:experiments?|evaluation|benchmark|study|results|cohort|dataset|data|sample|ablation|analysis|pipeline)|we\s+(?:measured|observed|found|evaluated|collected))\b/i.test(
@@ -504,11 +525,14 @@ export function analyzeManuscript(rawText) {
       );
     }
 
-    // Strip arXiv IDs (e.g., arXiv:2401.12034) and DOIs before checking for future years
+    // Strip arXiv IDs (e.g., arXiv:2401.12034) and DOIs before checking publication years dynamically
     const yearScanText = ref.raw.replace(/arXiv:\d{4}\.\d{4,5}(?:v\d+)?/gi, '').replace(/10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/g, '');
     const suspiciousDoi = /10\.0000\/|10\.1234\/|example\.com|placeholder/i.test(ref.raw);
-    const futureYear = /(?:\b202[89]\b|\b203\d\b)/.test(yearScanText);
-    const missingYear = !/\b(?:19|20)\d{2}\b/.test(yearScanText);
+    const maxValidYear = new Date().getFullYear() + 1;
+    const years = [...yearScanText.matchAll(/\b((?:19|20)\d{2})\b/g)].map((m) => Number(m[1]));
+    const missingYear = years.length === 0;
+    const hasValidPubYear = years.some((y) => y <= maxValidYear);
+    const futureYear = years.length > 0 && !hasValidPubYear;
     if (suspiciousDoi || futureYear || missingYear) {
       refStatus = 'SUSPICIOUS';
       const reason = suspiciousDoi || futureYear ? 'placeholder/invalid DOI or future year' : 'missing publication year';
@@ -572,8 +596,8 @@ export function autoFixManuscript(rawText) {
   const edits = [];
 
   fixed = fixed.replace(
-    /\b(\d+)(\s*(?:\/|\s+(?:of|out of)\s+)\s*)(\d+)((?:\s+[A-Za-z][A-Za-z0-9_-]{1,20}){0,2}\s*)\((\d+(?:\.\d+)?)%\)/gi,
-    (full, nStr, sep, dStr, noun, pctStr) => {
+    /\b(\d+)(\s*(?:\/|\s+(?:of|out of)\s+)\s*)(\d+)((?:\s+[A-Za-z][A-Za-z0-9_-]{1,20}){0,2}\s*)\((\d+(?:\.\d+)?)(\\?%)\)/gi,
+    (full, nStr, sep, dStr, noun, pctStr, pctSym) => {
       const num = Number(nStr);
       const den = Number(dStr);
       const stated = Number(pctStr);
@@ -581,7 +605,7 @@ export function autoFixManuscript(rawText) {
         const exact = ((num / den) * 100).toFixed(1);
         if (Math.abs(Number(exact) - stated) > 0.6) {
           edits.push(`Corrected ratio ${num}/${den}: ${stated}% -> ${exact}% (VC005).`);
-          return `${num}${sep}${den}${noun}(${exact}%)`;
+          return `${num}${sep}${den}${noun}(${exact}${pctSym})`;
         }
       }
       return full;
@@ -767,6 +791,7 @@ export function generateVerifiedBibtex(rawText) {
         `@${ref.bibType || 'article'}{${key},\n` +
         (ref.author ? `  author = {${ref.author}},\n` : '') +
         (ref.title ? `  title = {${ref.title}},\n` : '') +
+        (ref.journal ? `  journal = {${ref.journal}},\n` : '') +
         (ref.year ? `  year = {${ref.year}},\n` : '') +
         (ref.doi ? `  doi = {${ref.doi}},\n` : '') +
         `}`

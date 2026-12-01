@@ -52,7 +52,7 @@ let currentBatch = null;
 let lastResolvedAbstracts = new Map();
 let editorMode = 'edit';
 const CIRCUMFERENCE = 2 * Math.PI * 50;
-const CROSSREF_MAILTO = 'vericite-audit@example.org';
+const CROSSREF_MAILTO = 'PRAVIN-952006@users.noreply.github.com';
 
 function escapeHtml(str) {
   return String(str)
@@ -409,13 +409,20 @@ function renderStructuredReview(parsed) {
     btn.addEventListener('click', () => {
       const rw = rewrites[Number(btn.dataset.rwIdx)];
       if (!rw?.original || !rw?.rewritten) return;
-      if (inputEl.value.includes(rw.original)) {
+      const exact = inputEl.value.includes(rw.original);
+      const trimmed = rw.original.trim();
+      if (exact) {
         inputEl.value = inputEl.value.replace(rw.original, rw.rewritten);
         render();
         btn.textContent = 'Applied ✓';
         btn.disabled = true;
+      } else if (trimmed && inputEl.value.includes(trimmed)) {
+        inputEl.value = inputEl.value.replace(trimmed, rw.rewritten.trim());
+        render();
+        btn.textContent = 'Applied ✓';
+        btn.disabled = true;
       } else {
-        btn.textContent = 'Original snippet not found';
+        btn.textContent = 'Snippet edited — copy manually';
       }
     });
   });
@@ -714,6 +721,10 @@ async function loadUploadedFile(file) {
   uploadStatusEl.textContent = `Reading ${file.name}...`;
   try {
     const content = await readAnyFile(file);
+    if (!content.trim() && (/\.pdf$/i.test(file.name) || file.type === 'application/pdf')) {
+      uploadStatusEl.textContent = `No embedded text found in ${file.name} — scanned image-only PDFs require OCR.`;
+      return;
+    }
     inputEl.value = content;
     autofixBannerEl.hidden = true;
     uploadStatusEl.textContent = `Loaded ${file.name} (${content.length.toLocaleString()} chars)`;

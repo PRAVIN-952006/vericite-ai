@@ -20,7 +20,15 @@ export async function loadSemanticModel(onStatus) {
     try {
       const mod = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
       mod.env.allowLocalModels = false;
-      const pipe = await mod.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { quantized: true });
+      const pipe = await mod.pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
+        quantized: true,
+        progress_callback: (info) => {
+          if (!onStatus) return;
+          if (info?.status === 'progress' && typeof info.progress === 'number') {
+            onStatus(`Downloading MiniLM-L6-v2 neural model (${Math.round(info.progress)}%)...`);
+          }
+        }
+      });
       modelState = 'ready';
       if (onStatus) onStatus('Local neural encoder ready (Xenova/all-MiniLM-L6-v2)');
       return pipe;

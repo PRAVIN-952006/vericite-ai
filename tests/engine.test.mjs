@@ -344,3 +344,77 @@ test('31. buildBatchCsv escapes titles and outputs valid CSV rows', () => {
   assert.equal(lines.length, 3);
   assert.ok(lines[0].startsWith('Manuscript,TrustScore,Grade'));
 });
+
+test('32. LaTeX escaped percentages (\\%) and \\section*{References} are fully audited', () => {
+  const doc = [
+    'Latency dropped by 47.3\\% across clinics.',
+    'In our study, 16/20 (75\\%) passed and our cohort comprised 40\\% A, 35\\% B, and 10\\% C.',
+    'Our method is 100\\% accurate with XX\\% variance [1].',
+    '',
+    '\\section*{References}',
+    '[1] Smith, A. Clinical Latency Study, 2024.'
+  ].join('\n');
+  const res = analyzeManuscript(doc);
+  assert.equal(res.stats.referencesListed, 1);
+  const ids = new Set(res.findings.map((f) => f.id));
+  for (const expected of ['VC001', 'VC005', 'VC006', 'VC007']) {
+    assert.ok(ids.has(expected), `Expected ${expected} on LaTeX \\% input`);
+  }
+  const { fixed } = autoFixManuscript(doc);
+  assert.ok(fixed.includes('16/20 (80.0\\%)'));
+});
+
+test('33. Narrative APA (Kaplan et al. (2020)) and IEEE numeric ranges ([1-3]) reconcile cleanly', () => {
+  const doc = [
+    'Kaplan et al. (2020) showed scaling reduces loss by 35%.',
+    'Prior systems cut wall-clock time by 28% [1-3].',
+    '',
+    '## References',
+    '[1] Kaplan, J. et al. Scaling Laws, 2020.',
+    '[2] Hoffmann, J. et al. Compute-Optimal LLMs, 2022.',
+    '[3] Brown, T. et al. Few-Shot Learners, 2020.'
+  ].join('\n');
+  const res = analyzeManuscript(doc);
+  assert.equal(res.stats.citationsUsed, 3);
+  assert.equal(res.findings.length, 0);
+  assert.equal(res.trustScore, 100);
+});
+
+test('34. Title containing 2030 with valid 2024 pub year passes, while fabricated 2045 triggers VC004', () => {
+  const doc = [
+    'Global guidelines target 50% coverage [1], while speculative benchmarks claim 90% [2].',
+    '',
+    '## References',
+    '[1] World Health Organization. Global Health Strategy 2030. WHO Press, 2024.',
+    '[2] Doe, J. Post-AGI Benchmarks. Journal of Future AI, 2045.'
+  ].join('\n');
+  const res = analyzeManuscript(doc);
+  const vc4 = res.findings.filter((f) => f.id === 'VC004');
+  assert.equal(vc4.length, 1);
+  assert.equal(vc4[0].location, 'Reference [2]');
+});
+
+test('35. BibTeX journal/booktitle field survives parseBibtexEntries -> generateVerifiedBibtex round-trip', () => {
+  const bib = [
+    '@inproceedings{vaswani2017attention,',
+    '  author = {Vaswani, Ashish and Shazeer, Noam},',
+    '  title = {Attention Is All You Need},',
+    '  booktitle = {NeurIPS},',
+    '  year = {2017},',
+    '  doi = {10.48550/arXiv.1706.03762}',
+    '}'
+  ].join('\n');
+  const parsed = parseBibtexEntries(bib);
+  assert.equal(parsed.get('vaswani2017attention').journal, 'NeurIPS');
+  const exported = generateVerifiedBibtex(bib);
+  assert.ok(exported.includes('journal = {NeurIPS}'));
+});
+
+test('36. Multiple VC007 placeholders in a single sentence are ALL captured with exact offsets', () => {
+  const doc = 'Table metrics are pending [INSERT TABLE 2] and variance is unknown (??).';
+  const res = analyzeManuscript(doc);
+  const vc7 = res.findings.filter((f) => f.id === 'VC007');
+  assert.equal(vc7.length, 2);
+  assert.equal(doc.slice(vc7[0].start, vc7[0].end), '[INSERT TABLE 2]');
+  assert.equal(doc.slice(vc7[1].start, vc7[1].end), '??');
+});
