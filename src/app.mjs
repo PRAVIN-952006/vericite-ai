@@ -1,6 +1,8 @@
 import {
   analyzeManuscript,
+  auditBatch,
   autoFixManuscript,
+  buildBatchCsv,
   buildMarkdownAuditReport,
   computeLineDiff,
   evaluateClaimSupport,
@@ -31,8 +33,12 @@ const aiOutputEl = document.getElementById('ai-output');
 const geminiKeyEl = document.getElementById('gemini-key');
 const doiResultsEl = document.getElementById('doi-results');
 const fileUploadEl = document.getElementById('file-upload');
+const batchUploadEl = document.getElementById('batch-upload');
+const batchSummaryEl = document.getElementById('batch-summary');
+const batchTableWrapEl = document.getElementById('batch-table-wrap');
 
 let currentAnalysis = null;
+let currentBatch = null;
 let editorMode = 'edit';
 const CIRCUMFERENCE = 2 * Math.PI * 50;
 
@@ -493,7 +499,6 @@ async function verifyCitationsLive() {
     }
   }
 
-  // Claim-vs-Source Semantic Alignment Check
   const alignmentCards = [];
   for (const claim of analysis.citedClaims || []) {
     for (const k of claim.citeKeys) {
@@ -524,7 +529,49 @@ async function verifyCitationsLive() {
   doiResultsEl.innerHTML = cards.join('') + alignSection;
 }
 
-// Drag-and-drop & file upload (.tex, .md, .txt, .bib)
+function renderBatch(items) {
+  const batch = auditBatch(items);
+  currentBatch = batch;
+  const { summary, rows } = batch;
+  batchSummaryEl.innerHTML = `
+    <div class="kpi-box"><div class="kpi-label">Papers</div><div class="kpi-val">${summary.count}</div></div>
+    <div class="kpi-box"><div class="kpi-label">Avg Score</div><div class="kpi-val" style="color:${colorForScore(summary.avgScore)}">${summary.avgScore}</div></div>
+    <div class="kpi-box"><div class="kpi-label">Pass (&ge;80)</div><div class="kpi-val">${summary.passCount}/${summary.count} (${summary.passRate}%)</div></div>
+    <div class="kpi-box"><div class="kpi-label">Critical Flags</div><div class="kpi-val" style="color:${summary.totalCritical ? '#f43f5e' : '#10b981'}">${summary.totalCritical}</div></div>`;
+
+  const sorted = [...rows].sort((a, b) => a.trustScore - b.trustScore);
+  batchTableWrapEl.innerHTML = `
+    <table class="batch-table">
+      <thead><tr><th>Manuscript</th><th>Score</th><th>Grade</th><th>Critical</th><th>High</th><th>Findings</th><th></th></tr></thead>
+      <tbody>
+        ${sorted.map((r, i) => `
+          <tr>
+            <td>${escapeHtml(r.name)}</td>
+            <td style="font-family:var(--mono);color:${colorForScore(r.trustScore)}">${r.trustScore}</td>
+            <td><span class="sev-pill ${r.trustScore >= 80 ? 'sev-OK' : r.critical ? 'sev-CRITICAL' : 'sev-HIGH'}">${escapeHtml(r.grade)}</span></td>
+            <td>${r.critical}</td>
+            <td>${r.high}</td>
+            <td>${r.findingsCount}</td>
+            <td><button class="btn btn-secondary batch-open-btn" type="button" data-batch-idx="${i}">Inspect</button></td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+
+  batchTableWrapEl.querySelectorAll('.batch-open-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const row = sorted[Number(btn.dataset.batchIdx)];
+      if (!row) return;
+      inputEl.value = row.content;
+      autofixBannerEl.hidden = true;
+      render();
+      document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      document.querySelector('[data-tab="findings"]').classList.add('active');
+      document.getElementById('panel-findings').classList.add('active');
+    });
+  });
+}
+
 function loadUploadedFile(file) {
   if (!file) return;
   const reader = new FileReader();
@@ -548,11 +595,9 @@ editorPaneEl.addEventListener('drop', (e) => {
   loadUploadedFile(e.dataTransfer?.files?.[0]);
 });
 
-// Wire editor mode toggles
 btnModeEditEl.addEventListener('click', () => setEditorMode('edit'));
 btnModeAnnotatedEl.addEventListener('click', () => setEditorMode('annotated'));
 
-// Wire preset buttons
 PRESETS.forEach((preset, idx) => {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -568,7 +613,6 @@ PRESETS.forEach((preset, idx) => {
   presetButtonsEl.appendChild(btn);
 });
 
-// Wire tabs
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
@@ -594,6 +638,21 @@ document.getElementById('btn-export-bib').addEventListener('click', () => {
 document.getElementById('btn-export-md').addEventListener('click', () => {
   const md = buildMarkdownAuditReport(currentAnalysis || analyzeManuscript(inputEl.value));
   downloadFile('vericite_audit_report.md', md, 'text/markdown;charset=utf-8');
+});
+document.getElementById('btn-load-sample-batch').addEventListener('click', () => {
+  renderBatch(PRESETS.map((p) => ({ name: p.name, content: p.content })));
+});
+batchUploadEl.addEventListener('change', async (e) => {
+  const files = [...(e.target.files || [])];
+  if (!files.length) return;
+  const items = await Promise.all(files.map(async (f) => ({ name: f.name, content: await f.text() })));
+  renderBatch(items);
+});
+document.getElementById('btn-export-batch-csv').addEventListener('click', () => {
+  if (!currentBatch) {
+    renderBatch(PRESETS.map((p) => ({ name: p.name, content: p.content })));
+  }
+  downloadFile('vericite_classroom_audit.csv', buildBatchCsv(currentBatch), 'text/csv;charset=utf-8');
 });
 document.getElementById('btn-run-ai').addEventListener('click', runAiReview);
 document.getElementById('btn-verify-dois').addEventListener('click', verifyCitationsLive);

@@ -76,6 +76,8 @@
         <button class="tab" data-tab="graph" type="button">Claim-Citation Graph</button>
         <button class="tab" data-tab="ai-review" type="button">AI Peer Reviewer</button>
         <button class="tab" data-tab="doi-check" type="button">Live Crossref Verifier</button>
+        <button class="tab" data-tab="batch" type="button">Batch / Classroom Audit</button>
+        <button class="tab" data-tab="methodology" type="button">Methodology &amp; AI Limits</button>
       </div>
 
       <div id="panel-findings" class="tab-panel active">
@@ -104,6 +106,37 @@
         <p class="panel-intro">Queries the public Crossref REST API (<code>api.crossref.org</code>) to verify DOIs <em>and</em> bibliography titles without DOIs, flagging low-similarity or unresolvable citations.</p>
         <div id="doi-results" class="findings-list">
           <p class="muted">Click <strong>Verify Citations Live (Crossref)</strong> in the top bar to audit every reference against Crossref.</p>
+        </div>
+      </div>
+
+      <div id="panel-batch" class="tab-panel">
+        <p class="panel-intro">Designed for educators, TA graders, and program chairs: audit multiple student papers or submissions in parallel and export a class integrity CSV.</p>
+        <div class="batch-controls">
+          <button id="btn-load-sample-batch" class="btn btn-primary" type="button">Load Sample Class (4 Papers)</button>
+          <label class="btn btn-secondary upload-label" for="batch-upload">Upload Multiple (.tex / .md)</label>
+          <input id="batch-upload" type="file" accept=".tex,.md,.txt,.bib" multiple hidden>
+          <button id="btn-export-batch-csv" class="btn btn-secondary" type="button">Export Batch CSV</button>
+        </div>
+        <div id="batch-summary" class="batch-summary"></div>
+        <div id="batch-table-wrap" class="batch-table-wrap">
+          <p class="muted">Click <strong>Load Sample Class (4 Papers)</strong> or upload multiple manuscripts to generate a class integrity leaderboard.</p>
+        </div>
+      </div>
+
+      <div id="panel-methodology" class="tab-panel">
+        <div class="method-grid">
+          <div class="method-card">
+            <h3>1. Deterministic Integrity Gates (VC001&ndash;VC007)</h3>
+            <p>Every score deduction is 100% repeatable and auditable in <code>src/engine.mjs</code>: uncited quantitative claims (<code>VC001</code>), orphaned citations (<code>VC002</code>), unused references (<code>VC003</code>), placeholder DOIs/missing years (<code>VC004</code>), ratio &amp; percentage sum mismatches (<code>VC005</code>), unhedged superlatives (<code>VC006</code>), and leftover draft markers (<code>VC007</code>).</p>
+          </div>
+          <div class="method-card">
+            <h3>2. Live Crossref + Claim-vs-Abstract Alignment</h3>
+            <p>Queries <code>api.crossref.org</code> by DOI or bibliographic title, strips JATS XML from abstracts, and scores domain-term overlap (<code>ALIGNED</code>, <code>PARTIAL</code>, <code>MISATTRIBUTED</code>) to catch real papers cited for unrelated claims.</p>
+          </div>
+          <div class="method-card">
+            <h3>3. Honest Boundaries &amp; Responsible AI</h3>
+            <p>Claim-vs-Abstract alignment uses lexical domain-term overlap rather than full NLI entailment, so paraphrased synonyms can score <code>PARTIAL</code>. Self-experiment exemptions rely on explicit phrasing (e.g., &ldquo;in our evaluation&rdquo;). All deterministic checks run locally in-browser with zero manuscript storage; optional Gemini 2.5 Flash keys stay strictly in browser RAM.</p>
+          </div>
         </div>
       </div>
     </section>

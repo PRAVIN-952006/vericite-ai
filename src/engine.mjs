@@ -1,4 +1,4 @@
-// VeriCite AI — Deterministic Claim Grounding, Citation Integrity, Auto-Fix & Semantic Alignment Engine
+// VeriCite AI — Deterministic Claim Grounding, Citation Integrity, Auto-Fix, Batch & Semantic Alignment Engine
 // Zero-dependency ES module usable in both browser and Node.js.
 
 export const RULES = {
@@ -477,6 +477,67 @@ export function buildMarkdownAuditReport(analysis) {
       lines.push(`- **[${f.id} · ${f.severity}] ${f.title}** (${f.location}): ${f.evidence}`);
       lines.push(`  - *Fix:* ${f.remediation}`);
     }
+  }
+  return lines.join('\n');
+}
+
+export function auditBatch(items) {
+  const rows = (items || []).map((item, idx) => {
+    const name = String(item?.name || `Paper_${idx + 1}.md`);
+    const content = String(item?.content || '');
+    const analysis = analyzeManuscript(content);
+    return {
+      name,
+      content,
+      trustScore: analysis.trustScore,
+      grade: analysis.grade,
+      critical: analysis.stats.critical,
+      high: analysis.stats.high,
+      medium: analysis.stats.medium,
+      low: analysis.stats.low,
+      findingsCount: analysis.findings.length,
+      citationsUsed: analysis.stats.citationsUsed,
+      referencesListed: analysis.stats.referencesListed,
+      analysis
+    };
+  });
+
+  const count = rows.length;
+  const avgScore = count ? Math.round(rows.reduce((s, r) => s + r.trustScore, 0) / count) : 0;
+  const passCount = rows.filter((r) => r.trustScore >= 80).length;
+  const totalCritical = rows.reduce((s, r) => s + r.critical, 0);
+
+  return {
+    rows,
+    summary: {
+      count,
+      avgScore,
+      passCount,
+      passRate: count ? Math.round((passCount / count) * 100) : 0,
+      totalCritical
+    }
+  };
+}
+
+export function buildBatchCsv(batchResult) {
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const header = ['Manuscript', 'TrustScore', 'Grade', 'Findings', 'Critical', 'High', 'Medium', 'Low', 'CitationsUsed', 'ReferencesListed'];
+  const lines = [header.join(',')];
+  for (const r of batchResult?.rows || []) {
+    lines.push(
+      [
+        esc(r.name),
+        r.trustScore,
+        esc(r.grade),
+        r.findingsCount,
+        r.critical,
+        r.high,
+        r.medium,
+        r.low,
+        r.citationsUsed,
+        r.referencesListed
+      ].join(',')
+    );
   }
   return lines.join('\n');
 }
