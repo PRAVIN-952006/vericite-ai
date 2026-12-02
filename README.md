@@ -1,22 +1,84 @@
-# VeriCite AI — Real-Time Research Claim Grounding & Citation Integrity Studio
+# VeriCite AI
 
-Built for **SLAY HACKS 2026**, **VeriCite AI** helps students, researchers, and educators catch hallucinated citations, semantic claim-vs-abstract misattributions, arithmetic mismatches, ungrounded quantitative claims, and leftover draft placeholders *before* peer review or grading.
+**Real-Time Academic Citation, Claim Grounding & Integrity Studio**
 
-## Why We Built It
-AI writing assistants have made drafting research papers faster than ever, but they also introduced subtle integrity failures: fabricated DOIs, hallucinated titles without DOIs, *real* papers cited for unrelated claims (misattribution), orphaned `\cite[p. 4]{key}` or `(Author et al., 2020)` citations, percentage breakdowns that don't sum to 100%, and unhedged overclaims like *"proves conclusively"*. VeriCite AI pairs a **sub-millisecond deterministic audit engine** with **zero-key in-browser neural embeddings (`Xenova/all-MiniLM-L6-v2`)**, **live Crossref + OpenAlex abstract resolution**, **client-side PDF & BibTeX upload**, **1-click Auto-Fix red/green diffs**, and an **Educator Batch / Classroom Audit dashboard** in a zero-backend, privacy-first browser studio.
+Built for **SLAY HACKS 2026**. VeriCite AI runs 100% client-side in the browser with no backend server, combining a sub-millisecond deterministic audit engine (`VC001`–`VC007`) with live Crossref + OpenAlex verification, in-browser neural embeddings (`Xenova/all-MiniLM-L6-v2` via Transformers.js WASM), 1-Click Auto-Fix diffs, and an Educator Classroom Batch Audit dashboard.
 
-## Key Features
-- **Universal Academic Parser (Markdown, LaTeX, APA/Harvard, IEEE-Dot, BibTeX & PDF):** Parses `[1]`, `1. ...`, `(Kaplan et al., 2020; Hoffmann et al., 2022)`, `\cite[p. 4]{a,b}`, `\citep[see][p. 12]{b}`, `\bibitem`, standalone `.bib` files, and client-side `.pdf` uploads via `pdf.js`.
-- **Zero-Key In-Browser Neural Alignment (`Xenova/all-MiniLM-L6-v2`):** Resolves DOIs and DOI-less titles via Crossref with an automatic **OpenAlex abstract fallback**, then computes 384-dim cosine similarity locally in WebAssembly (zero key required) to flag `ALIGNED`, `PARTIAL`, `MISATTRIBUTED`, or `TITLE-ONLY` citations.
-- **Grammarly-Style Exact-Offset Highlights:** Toggle between **Edit** and **Highlights** with exact character-offset highlighting and full keyboard accessibility (`Tab`, `Enter`, `Space`).
-- **7 Deterministic Integrity Rules (`VC001`–`VC007`) + 4-Pillar Health Bars:** Checks uncited quantitative claims, orphaned citations, unused references, placeholder DOIs/future years (excluding valid `arXiv:2401.12034` IDs), slash/noun ratio & breakdown math (excluding `95% CI`), overclaims, and draft placeholders (`TBD`, `??`, `[INSERT ...]`).
-- **1-Click Auto-Fix with Visual Red/Green Diff:** Repairs mismatched ratios, hedges superlatives, and prunes unused references with a live line-by-line diff.
-- **Educator Classroom Batch Audit & Exports:** Upload multiple `.pdf`/`.tex`/`.md`/`.bib` papers at once, inspect class KPIs and a risk-sorted leaderboard, export **Batch CSV**, structured **BibTeX (`.bib`)**, **Markdown (`.md`)**, or **Print / Save PDF**.
-- **AI Peer Reviewer (Gemini 2.5 Flash + 1-Click Apply Rewrite):** Passes resolved Crossref/OpenAlex abstracts to Gemini 2.5 Flash for structured JSON rewrites with 1-click **Apply Rewrite**, plus an instant offline rubric.
+![VeriCite AI Studio Audit with inline highlights](docs/screenshots/01_studio_highlights.png)
 
-## Run Locally & Test (40/40 Passing)
+## Why VeriCite AI?
+
+AI writing assistants have accelerated academic drafting, but they also introduced subtle integrity failures:
+- **Fabricated DOIs** (`10.0000/placeholder.999`) and hallucinated paper titles
+- **Semantic misattribution** — citing a real paper (such as *Attention Is All You Need*) to support an unrelated clinical claim
+- **Orphaned citations** (`[4]`, `\cite[p. 4]{unknown}`) and unused bibliography entries
+- **Arithmetic & breakdown mismatches** (`42% + 35% + 18% = 95%`, or `16 of 20 (75%)` when `16/20 = 80.0%`)
+- **Unhedged overclaims** (*"proves conclusively"*) and leftover draft placeholders (`TBD`, `??`)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Manuscript Input: .pdf .tex .md .bib] --> B[Universal Academic Parser]
+    B --> C[Deterministic Engine <1 ms: VC001-VC007]
+    C --> D[Inline Highlights & 1-Click Auto-Fix Diff]
+    C --> E[Interactive SVG Claim-to-Citation Graph]
+    B --> F[Crossref REST + OpenAlex Fallback]
+    F --> G[In-Browser all-MiniLM-L6-v2 WASM]
+    G --> H[Claim-vs-Abstract Alignment]
+    C --> I[Educator Batch Audit & CSV]
+    H --> J[Gemini 2.5 Flash / Offline Rubric]
+```
+
+## Feature Showcase
+
+### 1. Live Crossref + OpenAlex & In-Browser Neural Misattribution Detection
+Resolves DOIs and DOI-less references live against Crossref (with automatic OpenAlex fallback for DataCite/arXiv DOIs), then computes 384-dimensional cosine similarity locally in WebAssembly (`Xenova/all-MiniLM-L6-v2`) to catch real papers cited for unrelated claims.
+
+![Live Crossref, OpenAlex and MiniLM-L6-v2 verification](docs/screenshots/02_crossref_neural_ai.png)
+
+### 2. 1-Click Auto-Fix with Visual Red/Green Line Diff
+Repairs mismatched ratios (`16 of 20 (75%)` -> `80.0%`), hedges absolute superlatives, and prunes unused references while rendering an auditable line-by-line diff and live Trust Score boost.
+
+![1-Click Auto-Fix visual red/green diff](docs/screenshots/03_autofix_diff.png)
+
+### 3. Educator Batch / Classroom Audit Dashboard
+Instructors, TA graders, and conference chairs can drop multiple `.pdf`, `.tex`, `.md`, or `.bib` submissions, inspect class KPIs and a risk-sorted leaderboard, jump into any flagged paper, and export a **Batch CSV**.
+
+![Educator Classroom Batch Audit dashboard](docs/screenshots/04_classroom_batch.png)
+
+### 4. Interactive SVG Claim-to-Citation Graph
+Maps every quantitative claim directly to its cited references in green (grounded) or red (orphaned/ungrounded) with hover inspection.
+
+![Interactive SVG Claim-to-Citation Graph](docs/screenshots/05_citation_graph.png)
+
+## Deterministic Integrity Rules (`VC001`–`VC007`)
+
+| Rule | Category | What It Detects |
+| :--- | :--- | :--- |
+| **`VC001`** | Grounding | Uncited quantitative claims (percentages, sample sizes, latency/accuracy figures) |
+| **`VC002`** | Citations | Orphaned inline citations (`[4]`, `\cite[p. 4]{missing}`, `(Author, 2021)`) missing from References |
+| **`VC003`** | Citations | Unused bibliography entries never referenced in the manuscript body |
+| **`VC004`** | Integrity | Placeholder DOIs (`10.0000/...`) and impossible future publication years (excluding valid `arXiv` IDs) |
+| **`VC005`** | Arithmetic | Percentage breakdowns not summing to `100%` and ratio-to-percentage mismatches (excluding `95% CI` intervals) |
+| **`VC006`** | Rigor | Unhedged absolute superlatives and overclaims (*"proves conclusively"*, *"completely eliminates"*) |
+| **`VC007`** | Completeness | Leftover draft markers (`TBD`, `TODO`, `??`, `[INSERT ...]`) |
+
+## Responsible AI & Privacy
+
+- **Transparent & Repeatable:** Every Trust Score deduction (`VC001`–`VC007`) is 100% deterministic.
+- **Honest Semantic Boundaries:** Local `all-MiniLM-L6-v2` cosine similarity flags probable misattribution (`MISATTRIBUTED` / `PARTIAL`) for human review rather than claiming formal logical entailment.
+- **No Server Storage:** Unpublished manuscripts stay strictly on the user's device; Crossref and OpenAlex receive only DOI or bibliographic reference strings.
+
+## Run Locally & Test (`40/40` Passing)
+
 ```bash
 npm test
 python3 -m http.server 8080
 ```
+
 Open `http://localhost:8080` in your browser.
+
+## License
+
+Released under the [MIT License](LICENSE).

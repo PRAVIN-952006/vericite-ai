@@ -1,0 +1,30 @@
+name: VeriCite AI CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check all ES modules
+        run: |
+          node --check src/engine.mjs
+          node --check src/semantic.mjs
+          node --check src/pdf.mjs
+          node --check src/presets.mjs
+          node --check src/app.mjs
+
+      - name: Run 40 adversarial unit tests
+        run: npm test
