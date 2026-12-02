@@ -78,16 +78,26 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
-async function fetchOpenAlexAbstract(doi) {
-  if (!doi) return '';
+async function fetchOpenAlexWork(doi) {
+  if (!doi) return null;
   try {
     const r = await fetchWithTimeout(`https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}`, {}, 6000);
-    if (!r.ok) return '';
+    if (!r.ok) return null;
     const data = await r.json();
-    return reconstructOpenAlexAbstract(data?.abstract_inverted_index);
+    return {
+      title: data?.title || 'Untitled work',
+      year: data?.publication_year || 'n.d.',
+      publisher: data?.primary_location?.source?.display_name || 'OpenAlex / DataCite',
+      abstract: reconstructOpenAlexAbstract(data?.abstract_inverted_index)
+    };
   } catch {
-    return '';
+    return null;
   }
+}
+
+async function fetchOpenAlexAbstract(doi) {
+  const work = await fetchOpenAlexWork(doi);
+  return work?.abstract || '';
 }
 
 function switchView(viewName) {
@@ -521,14 +531,28 @@ async function verifyCitationsLive() {
       try {
         const r = await fetchWithTimeout(`https://api.crossref.org/works/${encodeURIComponent(doi)}?mailto=${CROSSREF_MAILTO}`);
         if (!r.ok) {
-          cards.push(`
-            <div class="finding-card CRITICAL">
-              <div class="finding-top">
-                <span class="finding-title">[${escapeHtml(ref.key)}] DOI: ${escapeHtml(doi)}</span>
-                <span class="sev-pill sev-CRITICAL">NOT FOUND (${r.status})</span>
-              </div>
-              <p class="finding-fix">Crossref could not resolve this DOI. It may be fabricated, mistyped, or unregistered.</p>
-            </div>`);
+          const oa = await fetchOpenAlexWork(doi);
+          if (oa) {
+            resolvedByKey.set(ref.key, { title: oa.title, abstract: oa.abstract, absSource: oa.abstract ? 'OpenAlex' : '' });
+            cards.push(`
+              <div class="finding-card OK">
+                <div class="finding-top">
+                  <span class="finding-title">[${escapeHtml(ref.key)}] DOI Verified via OpenAlex (${escapeHtml(oa.year)})</span>
+                  <span class="sev-pill sev-OK">VERIFIED${oa.abstract ? ' · OpenAlex ABS' : ''}</span>
+                </div>
+                <div class="finding-evidence">${escapeHtml(oa.title)}</div>
+                <p class="finding-fix">DOI: ${escapeHtml(doi)} &middot; Source: ${escapeHtml(oa.publisher)}</p>
+              </div>`);
+          } else {
+            cards.push(`
+              <div class="finding-card CRITICAL">
+                <div class="finding-top">
+                  <span class="finding-title">[${escapeHtml(ref.key)}] DOI: ${escapeHtml(doi)}</span>
+                  <span class="sev-pill sev-CRITICAL">NOT FOUND (${r.status})</span>
+                </div>
+                <p class="finding-fix">Neither Crossref nor OpenAlex could resolve this DOI. It may be fabricated, mistyped, or unregistered.</p>
+              </div>`);
+          }
         } else {
           const j = await r.json();
           const title = j?.message?.title?.[0] || 'Untitled work';
